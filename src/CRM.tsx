@@ -65,6 +65,7 @@ import LeadDistribution from './components/DistribucionLeads';
 import CallPanel from './components/CallPanel';
 import AgentInbox from './components/AgentInbox';
 import MisTareas from './components/MisTareas';
+import { mostrarLinkCopiable, AYUDA_INVITACION, AYUDA_RECUPERACION } from './components/mostrarLink';
 import {
   listMetas,
   createMeta as apiCreateMeta,
@@ -2552,9 +2553,13 @@ const handleReasignacionMasiva = async () => {
         const created: any = await apiCreateUser(createData as any);
         setUsers((prev) => [...prev, created]);
         if (created?.invitacion) {
-          alert(created.invitacion.enviada
-            ? `Le mandamos a ${email} un email para que elija su contraseña.`
-            : 'El usuario quedó creado pero no se pudo mandar el email de invitación. Probá "Reenviar invitación" más tarde.');
+          if (!created.invitacion.enviada && created.invitacion.link) {
+            mostrarLinkCopiable({ titulo: 'Usuario creado', mensaje: `No pudimos mandarle el email a ${email}. Pasale este link para que elija su contraseña:`, link: created.invitacion.link, ayuda: AYUDA_INVITACION });
+          } else {
+            alert(created.invitacion.enviada
+              ? `Le mandamos a ${email} un email para que elija su contraseña.`
+              : 'El usuario quedó creado pero no se pudo mandar el email de invitación. Probá "Reenviar invitación" más tarde.');
+          }
         }
       }
       setShowUserModal(false);
@@ -8397,12 +8402,27 @@ const getProgresoMes = (vendedor_id: number) => {
                       onClick={async () => {
                         try {
                           const { data } = await api.post(`/users/${editingUser.id}/invitar`);
-                          alert(data.enviada ? `Le mandamos a ${editingUser.email} un link para elegir su contraseña.` : 'No se pudo mandar el email.');
+                          if (!data.enviada && data.link) mostrarLinkCopiable({ titulo: 'Link de invitación', mensaje: `No pudimos mandarle el email a ${editingUser.email}. Pasale este link para que elija su contraseña:`, link: data.link, ayuda: AYUDA_INVITACION });
+                          else alert(data.enviada ? `Le mandamos a ${editingUser.email} un link para elegir su contraseña.` : 'No se pudo mandar el email.');
                         } catch (e: any) {
                           alert(e?.response?.data?.error || 'No se pudo mandar el email');
                         }
                       }}>
                       Mandarle un link para elegir contraseña
+                    </button>
+                  )}
+                  {editingUser && (
+                    <button type="button" className="text-xs text-blue-600 hover:underline mt-1 ml-3"
+                      onClick={async () => {
+                        try {
+                          const { data } = await api.post(`/users/${editingUser.id}/recuperar`);
+                          if (!data.enviada && data.link) mostrarLinkCopiable({ titulo: 'Recuperar contraseña', mensaje: `No pudimos mandarle el email a ${editingUser.email}. Pasale este link para que elija una contraseña nueva:`, link: data.link, ayuda: AYUDA_RECUPERACION });
+                          else alert(data.enviada ? `Le mandamos a ${editingUser.email} un link para recuperar su contraseña.` : 'No se pudo mandar el email.');
+                        } catch (e: any) {
+                          alert(e?.response?.data?.error || 'No se pudo generar el link');
+                        }
+                      }}>
+                      Link para recuperar contraseña
                     </button>
                   )}
                 </div>

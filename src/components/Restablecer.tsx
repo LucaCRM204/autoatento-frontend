@@ -120,7 +120,12 @@ export function Olvide({ onVolver }: { onVolver?: () => void }) {
   return (
     <form onSubmit={enviar} className="space-y-4">
       <h1 className="text-xl font-bold text-gray-900">Recuperar contraseña</h1>
-      {msg ? <p className="text-sm text-green-700">{msg}</p> : (
+      {msg ? (
+        <>
+          <p className="text-sm text-green-700">{msg}</p>
+          <p className="text-xs text-gray-500">¿No te llega en unos minutos? Revisá spam o pedile a quien administra el CRM un link para recuperar tu contraseña.</p>
+        </>
+      ) : (
         <>
           <p className="text-sm text-gray-600">Te mandamos un link a tu email para elegir una contraseña nueva.</p>
           <input type="email" required className={input} placeholder="tu@email.com" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />

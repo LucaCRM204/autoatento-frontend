@@ -5,6 +5,7 @@ import { Button, Card, EstadoBadge, Field, Input, Select, Textarea, Aviso, Confi
 import { ir } from './nav';
 import ListaAuditoria from './ListaAuditoria';
 import { API_BASE } from '../tenant/store';
+import { mostrarLinkCopiable, AYUDA_INVITACION } from '../components/mostrarLink';
 
 const TABS = [
   ['resumen', 'Resumen'], ['general', 'General'], ['branding', 'Branding'], ['modulos', 'Módulos'],
@@ -177,7 +178,12 @@ function Invitar({ t }: { t: Tenant }) {
     setEnviando(true);
     try {
       const r = await sa.post(`/tenants/${t.id}/invitar`, { email, name: nombre, role: rol });
-      toast(r.data.enviada ? `Invitación enviada a ${email}` : `Usuario listo, pero el email no salió (${r.data.via})`, r.data.enviada ? undefined : 'error');
+      if (!r.data.enviada && r.data.link) {
+        toast(`Usuario listo: copiá el link de invitación`);
+        mostrarLinkCopiable({ titulo: `Invitación para ${email}`, mensaje: 'El email no salió (todavía no hay envío de emails configurado). Pasale este link para que elija su contraseña:', link: r.data.link, ayuda: AYUDA_INVITACION });
+      } else {
+        toast(r.data.enviada ? `Invitación enviada a ${email}` : `Usuario listo, pero el email no salió (${r.data.via})`, r.data.enviada ? undefined : 'error');
+      }
       setAbierto(false);
       setEmail('');
       setNombre('');

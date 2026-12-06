@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { sa, errorDe, MODULOS, problemaSlug, useConfigPanel } from './api';
 import { Button, Card, Field, Input, Select, Aviso, lista, toast } from './ui';
 import { ir } from './nav';
+import { mostrarLinkCopiable, AYUDA_INVITACION } from '../components/mostrarLink';
 
 const aSlug = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '');
@@ -77,8 +78,11 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
       const r = await sa.post('/tenants', body);
       const mig = r.data.migraciones?.omitidas ? 'migraciones pendientes' : `${r.data.migraciones?.aplicadas?.length || 0} migraciones aplicadas`;
       const inv = r.data.invitacion;
-      const txtInv = !inv ? '' : inv.enviada ? ` · invitación enviada a ${ownerEmail}` : ' · la invitación NO se pudo mandar: reenviala desde Acciones';
+      const txtInv = !inv ? '' : inv.enviada ? ` · invitación enviada a ${ownerEmail}` : inv.link ? ' · el email no salió: copiá el link de invitación' : ' · la invitación NO se pudo mandar: reenviala desde Acciones';
       toast(`Tenant "${r.data.slug}" creado · ${mig}${txtInv}`);
+      if (inv && !inv.enviada && inv.link) {
+        mostrarLinkCopiable({ titulo: `Invitación para ${ownerEmail}`, mensaje: 'El email no salió (todavía no hay envío de emails configurado). Pasale este link al dueño para que elija su contraseña:', link: inv.link, ayuda: AYUDA_INVITACION });
+      }
       onCreado(r.data.id);
     } catch (err) {
       setError(errorDe(err));
