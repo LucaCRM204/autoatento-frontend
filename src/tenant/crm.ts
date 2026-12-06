@@ -16,7 +16,7 @@ export type ColorNombre =
   | 'gris' | 'azul' | 'celeste' | 'turquesa' | 'verde' | 'lima' | 'amarillo' | 'ambar'
   | 'naranja' | 'rojo' | 'rosa' | 'violeta' | 'indigo' | 'marron' | 'negro';
 
-export type TipoEtapa = 'abierta' | 'ganada' | 'perdida' | 'invalida' | 'bloqueada';
+export type TipoEtapa = 'abierta' | 'ganada' | 'perdida' | 'invalida';
 export type TipoCampo = 'texto' | 'texto_largo' | 'numero' | 'moneda' | 'fecha' | 'select' | 'si_no' | 'telefono' | 'email';
 
 export interface Etapa { key: string; label: string; color: ColorNombre | string; tipo: TipoEtapa }
@@ -112,8 +112,6 @@ export const estados: Record<string, { label: string; color: string; tipo?: Tipo
   no_contesta_2: { label: 'No contesta 2', color: 'bg-orange-600', tipo: 'abierta' },
   no_contesta_3: { label: 'No contesta 3', color: 'bg-red-600', tipo: 'abierta' },
   rellamado: { label: 'Rellamado', color: 'bg-orange-600', tipo: 'abierta' },
-  // Estado protegido: solo owner/director/gerente pueden modificarlo (ver backend)
-  rechazado_supervisor: { label: 'Rechazado por Supervisor', color: 'bg-red-700', tipo: 'bloqueada' },
 };
 
 /** Etapa de tipo "ganada" del rubro (Vendido, Operación cerrada, Turno concretado...). */

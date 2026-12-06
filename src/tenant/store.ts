@@ -6,7 +6,7 @@ import type { CrmConfig } from './crm';
 
 export type Modulo =
   | 'agente_ia' | 'whatsapp_bot' | 'chat_whatsapp' | 'presupuestos' | 'metas'
-  | 'ranking' | 'analytics' | 'asignar_tareas' | 'multi_marca' | 'motos' | 'scoring';
+  | 'ranking' | 'analytics' | 'asignar_tareas';
 
 export interface TenantInfo {
   slug: string;

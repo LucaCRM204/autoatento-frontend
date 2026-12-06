@@ -1,6 +1,7 @@
 /** Dibuja los avisos (toasts) y el modal de confirmación de src/ui/avisos.ts. */
 import { useEffect, useRef, useState } from 'react';
 import { EVENTO_AVISO, EVENTO_CONFIRMAR, type PedidoConfirmacion, type TipoAviso } from './avisos';
+import Dialogo from './Dialogo';
 
 type Pendiente = PedidoConfirmacion & { resolve: (ok: boolean, valor?: string) => void };
 
@@ -44,13 +45,6 @@ export default function CapaAvisos() {
     if (conCampo) campoRef.current?.focus(); else botonOk.current?.focus();
   }, [abierto, conCampo]);
 
-  useEffect(() => {
-    if (!pedido) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') cerrar(false); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  });
-
   const faltaTexto = !!pedido?.campo && !pedido.campo.opcional && !valor.trim();
   const cerrar = (ok: boolean) => {
     if (ok && faltaTexto) return;
@@ -72,7 +66,7 @@ export default function CapaAvisos() {
       </div>
       {pedido && (
         <div className="fixed inset-0 z-[210] flex items-center justify-center bg-black/50 p-4" onClick={() => cerrar(false)}>
-          <div role="dialog" aria-modal="true" aria-labelledby="confirmar-titulo" className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+          <Dialogo onClose={() => cerrar(false)} aria-labelledby="confirmar-titulo" className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
             <h3 id="confirmar-titulo" className="text-lg font-semibold text-gray-900">{pedido.titulo}</h3>
             {pedido.texto && <p className="mt-2 text-sm text-gray-600 whitespace-pre-line">{pedido.texto}</p>}
             {pedido.campo && (
@@ -94,7 +88,7 @@ export default function CapaAvisos() {
                 {pedido.confirmarTexto || 'Confirmar'}
               </button>
             </div>
-          </div>
+          </Dialogo>
         </div>
       )}
     </>

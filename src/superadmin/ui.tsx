@@ -1,6 +1,7 @@
 /** Componentes chicos del panel superadmin (Tailwind, pensados para celular primero). */
 import { useEffect, useState, type ReactNode, type ButtonHTMLAttributes, type InputHTMLAttributes, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { EVENTO_TOAST } from './formato';
+import Dialogo from '../ui/Dialogo';
 
 export function Button({ variante = 'primario', className = '', ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variante?: 'primario' | 'secundario' | 'peligro' | 'fantasma' }) {
   const estilos = {
@@ -96,7 +97,7 @@ export function Confirmar({ abierto, titulo, texto, confirmarTexto = 'Confirmar'
   const bloqueado = !!escribir && tipeado.trim() !== escribir;
   return (
     <div className="fixed inset-0 z-40 bg-slate-900/50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onCancelar}>
-      <div role="dialog" aria-modal="true" aria-labelledby="confirmar-titulo" className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+      <Dialogo onClose={onCancelar} aria-labelledby="confirmar-titulo" className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
         <h3 id="confirmar-titulo" className="text-lg font-semibold text-slate-900">{titulo}</h3>
         <div className="text-sm text-slate-600">{texto}</div>
         {pedirMotivo && <Field label="Motivo (queda en la auditoría)"><Input value={motivo} onChange={(e) => setMotivo(e.target.value)} /></Field>}
@@ -105,7 +106,7 @@ export function Confirmar({ abierto, titulo, texto, confirmarTexto = 'Confirmar'
           <Button variante="secundario" onClick={onCancelar}>Cancelar</Button>
           <Button variante={peligro ? 'peligro' : 'primario'} disabled={bloqueado} onClick={() => onConfirmar(motivo)}>{confirmarTexto}</Button>
         </div>
-      </div>
+      </Dialogo>
     </div>
   );
 }

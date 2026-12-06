@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { mensajeDeError, pedirTexto } from '../ui/avisos';
 import { Bot, Check, X, RefreshCw, Clock, AlertTriangle, Send, Search, CheckCircle2, XCircle } from 'lucide-react';
 import { api } from '../api';
+import Dialogo from '../ui/Dialogo';
 
 type Modo = 'off' | 'shadow' | 'auto';
 
@@ -768,20 +769,13 @@ function ModalEvidencia({
     return () => { vivo = false; };
   }, [accionId]);
 
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onCerrar();
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onCerrar]);
-
   const fecha = (f: string | null) =>
     f ? new Date(f).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onCerrar}>
-      <div
-        role="dialog"
-        aria-modal="true"
+      <Dialogo
+        onClose={onCerrar}
         aria-labelledby="evidencia-titulo"
         className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
         onClick={(e) => e.stopPropagation()}
@@ -846,7 +840,7 @@ function ModalEvidencia({
             )}
           </div>
         )}
-      </div>
+      </Dialogo>
     </div>
   );
 }

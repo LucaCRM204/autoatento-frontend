@@ -42,7 +42,10 @@ import WhatsAppAdmin, { MODELOS_FIAT } from "./components/WhatsAppAdmin";
 import Configuracion from "./components/Configuracion";
 import Ranking from "./components/Ranking";
 import WhatsAppEstado from "./components/WhatsAppEstado";
-import { prefijoTenant } from "./tenant/rutas";
+import { prefijoTenant, rutaInterna, irA } from "./tenant/rutas";
+import FichaLead from "./ficha/FichaLead";
+import Dialogo from "./ui/Dialogo";
+import ReportePublicidad from "./components/ReportePublicidad";
 import { avisar, confirmar, mensajeDeError, estadoHttp } from "./ui/avisos";
 import { telefonoInternacional } from "./utils/telefono";
 import { diaLocal, mesLocal } from "./utils/fechas";
@@ -70,7 +73,6 @@ import { generarPresupuestoPDF } from "./services/presupuestos";
 // import { PushNotificationSettings } from './components/PushNotificationSettings';
 import WhatsAppPanel from './components/WhatsAppPanel';
 import LeadDistribution from './components/DistribucionLeads';
-import CallPanel from './components/CallPanel';
 import AgentInbox from './components/AgentInbox';
 import MisTareas from './components/MisTareas';
 import { mostrarLinkCopiable, AYUDA_INVITACION, AYUDA_RECUPERACION } from './components/mostrarLink';
@@ -230,9 +232,10 @@ type Alert = {
   ts: string;
   read: boolean;
   leadNombre?: string | null;
+  leadId?: number | null;
 };
 /** Alerta tal como la devuelve GET /api/alertas. */
-type AlertaApi = { id: number; user_id: number; type: string; message: string; timestamp: string; is_read: number | boolean; lead_nombre?: string | null };
+type AlertaApi = { id: number; user_id: number; type: string; message: string; timestamp: string; is_read: number | boolean; lead_nombre?: string | null; lead_id?: number | null };
 type Seccion = "dashboard" | "leads" | "calendar" | "ranking" | "users" | "alerts" | "team" | "tareas" | "analytics" | "metas" | "asignar_tareas" | "whatsapp" | "whatsapp_admin" | "agente" | "configuracion";
 /** Cambio del historial de un lead (GET /leads/:id/historial). */
 type HistorialEntrada = { action: string; field_name?: string | null; old_value?: string | null; new_value?: string | null; created_at: string; user_name?: string | null };
@@ -433,7 +436,6 @@ const [editingMeta, setEditingMeta] = useState<Meta | null>(null);
 // Estados para Notas Internas
 const [showNotasModal, setShowNotasModal] = useState(false);
 const [leadParaNotas, setLeadParaNotas] = useState<LeadRow | null>(null);
-const [leadParaLlamar, setLeadParaLlamar] = useState<LeadRow | null>(null);
 
 // Estados para Plantillas WhatsApp
 const [showPlantillasModal, setShowPlantillasModal] = useState(false);
@@ -446,6 +448,20 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
 
   // ===== CONEXIONES EN VIVO =====
   const recentlyCreatedIds = useRef<Set<number>>(new Set());
+
+  // Ficha del lead: /t/<slug>/leads/<id> (página propia, se puede compartir el link)
+  const [ruta, setRuta] = useState(() => rutaInterna());
+  useEffect(() => {
+    const alCambiar = () => setRuta(rutaInterna());
+    window.addEventListener("popstate", alCambiar);
+    return () => window.removeEventListener("popstate", alCambiar);
+  }, []);
+  const fichaId = (() => { const m = /^\/leads\/(\d+)\/?$/.exec(ruta); return m ? Number(m[1]) : null; })();
+  const abrirFicha = (id: number) => irA(`/leads/${id}`);
+  const irASeccion = (s: Seccion) => {
+    setActiveSection(s);
+    if (fichaId) irA("/");
+  };
 
   const mapLeadToRow = leadDesdeApi;
 
@@ -1731,6 +1747,7 @@ const handleAsignarTareaAVendedor = async () => {
         ts: a.timestamp,
         read: !!a.is_read,
         leadNombre: a.lead_nombre || null,
+        leadId: a.lead_id ?? null,
       }));
       setAlerts((prev) => [...mapped, ...prev.filter((a) => a.id < 0)]);
     } catch {
@@ -1779,9 +1796,11 @@ const handleAsignarTareaAVendedor = async () => {
   };
 
 /** Tablero: dueño y director cuentan todo lo que ven (incluidos los sin asignar); el resto, lo asignado a su equipo. */
-/** Etapas que se pueden elegir a mano: las "bloqueadas" (ej. Rechazado por Supervisor) solo las pone el sistema. */
-const opcionesEstado = (actual: string) =>
-  Object.entries(estados).filter(([key, e]) => e.tipo !== "bloqueada" || key === actual);
+/** Etapas que se pueden elegir (si el lead está en una que ya no existe, se muestra igual para no perderla). */
+const opcionesEstado = (actual: string) => {
+  const todas = Object.entries(estados);
+  return actual && !(actual in estados) ? [...todas, [actual, { label: actual, color: "bg-gray-500" }] as const] : todas;
+};
 // Mi Equipo: leads del equipo en el mes/año elegidos en el Dashboard (tarjetas y lista usan lo mismo)
   const leadsMiEquipoDelPeriodo = () => {
     const delEquipo = getFilteredLeadsByTeam(["owner", "director"].includes(rolActual) ? selectedTeam : undefined);
@@ -2631,9 +2650,9 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
   })().map(({ key, label, Icon, badge }) => (
             <button
               key={key}
-              onClick={() => { setActiveSection(key as Seccion); setMenuAbierto(false); }}
+              onClick={() => { irASeccion(key as Seccion); setMenuAbierto(false); }}
               className={`w-full flex items-center justify-between space-x-3 px-3 py-2 rounded-lg transition-colors ${
-                activeSection === key
+                activeSection === key && !fichaId
                   ? "bg-primario text-white"
                   : "text-gray-700 hover:bg-gray-100"
               }`}
@@ -2716,6 +2735,16 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             <button onClick={() => { setErrorCarga(""); if (currentUser) cargarDatos(currentUser); }} className="rounded-md bg-red-600 px-3 py-1.5 font-medium text-white hover:bg-red-700">Reintentar</button>
           </div>
         )}
+        {fichaId ? (
+          <FichaLead
+            key={fichaId}
+            leadId={fichaId}
+            vendedoresReasignables={getAvailableVendorsForReassign()}
+            puedeReasignar={(v) => canManageUsers() || (rolActual === "supervisor" && !!v && getVisibleUsers().some((u) => u.id === v))}
+            chatHabilitado={modulo("chat_whatsapp")}
+            onVolver={() => irA("/")}
+          />
+        ) : (<>
         {/* Dashboard */}
         {activeSection === "dashboard" && (
           <div className="space-y-6">
@@ -3168,9 +3197,9 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                   return (
                     <tr key={lead.id} className="hover:bg-gray-50">
                       <td className="px-4 py-2">
-                        <div className="font-medium text-gray-900">
+                        <button type="button" onClick={() => abrirFicha(lead.id)} className="text-left font-medium text-gray-900 hover:text-blue-700 hover:underline">
                           {lead.nombre}
-                        </div>
+                        </button>
                         <ParaAtender lead={lead} onAtendido={marcarAtendido} />
                       </td>
                       <td className="px-4 py-2">
@@ -3266,18 +3295,6 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
   <span>Chat</span>
 </button>
 )}
-{/* Llamar por WhatsApp */}
-<button
-  onClick={(e) => {
-    e.stopPropagation();
-    setLeadParaLlamar(lead);
-  }}
-  className="px-2 py-1 text-xs rounded bg-teal-600 text-white hover:bg-teal-700 flex items-center space-x-1"
-  title="Llamar por WhatsApp"
->
-  <Phone size={12} />
-  <span>📞 WA</span>
-</button>
 
 {/* NUEVO: Botón de Notas Internas */}
 <button
@@ -3375,12 +3392,12 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
-                              setActiveSection("leads");
+                              abrirFicha(lead.id);
                             }}
                             className="px-2 py-1 text-xs rounded bg-gray-100 text-gray-700 hover:bg-gray-200"
-                            title="Ver en tabla completa"
+                            title="Abrir la ficha del lead"
                           >
-                            Ver
+                            Ver ficha
                           </button>
                         </div>
                       </td>
@@ -3395,6 +3412,14 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
     </div>
   )}
 </div>
+
+            {/* Publicidad: leads y ventas por campaña y por anuncio */}
+            {(() => {
+              const y = selectedYear || String(new Date().getFullYear());
+              const desde = selectedMonth ? `${y}-${selectedMonth}-01` : `${y}-01-01`;
+              const hasta = selectedMonth ? diaLocal(new Date(Number(y), Number(selectedMonth), 0)) : `${y}-12-31`;
+              return <ReportePublicidad desde={desde} hasta={hasta} venta={voc("ventas")} />;
+            })()}
 
             {/* Métricas por fuente */}
             <div className="bg-white rounded-xl shadow-lg p-6">
@@ -3952,7 +3977,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                       </td>
                     )}
                     <td className="px-4 py-4">
-                      <div className="font-medium text-gray-900">{lead.nombre}</div>
+                      <button type="button" onClick={() => abrirFicha(lead.id)} className="text-left font-medium text-gray-900 hover:text-blue-700 hover:underline">{lead.nombre}</button>
                       <ParaAtender lead={lead} onAtendido={marcarAtendido} />
                       {lead.created_by && (
                         <div className="text-xs text-gray-500">
@@ -4044,17 +4069,6 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                           <MessageCircle size={12} />
                         </button>
                         )}
-                        {/* Llamar */}
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setLeadParaLlamar(lead);
-                          }}
-                          className="px-2 py-1 text-xs rounded bg-teal-600 text-white hover:bg-teal-700"
-                          title="Llamar por WhatsApp"
-                        >
-                          📞 WA
-                        </button>
 
                         {/* Notas Internas */}
                         <button
@@ -4245,7 +4259,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                             {formatterEs.format(new Date(`${rec.fecha}T00:00:00`))} a las {rec.hora}
                             {vencido && <span className="ml-2 font-semibold text-red-700">Vencido</span>}
                           </p>
-                          <p className="text-xs text-gray-500">{lead.nombre}{lead.modelo ? ` · ${lead.modelo}` : ""}</p>
+                          <button type="button" onClick={() => abrirFicha(lead.id)} className="text-left text-xs text-gray-600 hover:text-blue-700 hover:underline">{lead.nombre}{lead.modelo ? ` · ${lead.modelo}` : ""}</button>
                         </div>
                         <div className="flex gap-2">
                           <button onClick={() => abrirRecordatorios(lead)} className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg hover:bg-gray-50">Ver</button>
@@ -4348,7 +4362,15 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                               </p>
                             </div>
                           </div>
-                          <div className="flex items-center space-x-2 ml-3">
+                          <div className="flex flex-wrap items-center justify-end gap-2 ml-3">
+                            {!!alert.leadId && (
+                              <button
+                                onClick={() => { if (!alert.read && alert.id > 0) marcarAlertaLeida(alert.id); abrirFicha(alert.leadId!); }}
+                                className="px-3 py-1 text-xs border border-gray-300 text-gray-800 rounded hover:bg-gray-50 transition-colors"
+                              >
+                                Ver lead
+                              </button>
+                            )}
                             {!alert.read && (
                               <button
                                 onClick={() => marcarAlertaLeida(alert.id)}
@@ -4559,9 +4581,9 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                                 return (
                                   <tr key={lead.id} className="hover:bg-gray-50">
                                     <td className="px-4 py-2">
-                                      <div className="font-medium text-gray-900">
+                                      <button type="button" onClick={() => abrirFicha(lead.id)} className="text-left font-medium text-gray-900 hover:text-blue-700 hover:underline">
                                         {lead.nombre}
-                                      </div>
+                                      </button>
                                     </td>
                                     <td className="px-4 py-2">
                                       <div className="flex items-center space-x-1">
@@ -6610,7 +6632,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
         {/* Modal de Confirmación para Eliminar Lead */}
         {showDeleteLeadConfirmModal && leadToDelete && (
           <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <div className="bg-white rounded-xl p-6 w-full max-w-md">
+            <Dialogo onClose={() => setShowDeleteLeadConfirmModal(false)} etiqueta="Eliminar lead" className="bg-white rounded-xl p-6 w-full max-w-md">
               <div className="flex items-center mb-6">
                 <div className="bg-red-100 p-3 rounded-full mr-4">
                   <Trash2 className="h-6 w-6 text-red-600" />
@@ -6677,14 +6699,14 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                   Cancelar
                 </button>
               </div>
-            </div>
+            </Dialogo>
           </div>
         )}
 
         {/* Dar de baja un usuario: muestra qué pasa con sus leads y su equipo antes de confirmar */}
         {showDeleteConfirmModal && userToDelete && (
           <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4" onClick={cerrarBaja}>
-            <div role="dialog" aria-modal="true" aria-labelledby="baja-titulo" className="bg-white rounded-xl p-6 w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+            <Dialogo onClose={cerrarBaja} etiqueta="Dar de baja" aria-labelledby="baja-titulo" className="bg-white rounded-xl p-6 w-full max-w-md" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center mb-4">
                 <div className="bg-red-100 p-3 rounded-full mr-4">
                   <UserX className="h-6 w-6 text-red-600" />
@@ -6731,14 +6753,14 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                   {dandoDeBaja ? "Dando de baja…" : "Dar de baja"}
                 </button>
               </div>
-            </div>
+            </Dialogo>
           </div>
         )}
 
         {/* Modal: Reasignación de Lead */}
         {showReassignModal && leadToReassign && (
           <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <div className="bg-white rounded-xl p-6 w-full max-w-2xl">
+            <Dialogo onClose={() => setShowReassignModal(false)} etiqueta="Reasignar lead" className="bg-white rounded-xl p-6 w-full max-w-2xl">
               <div className="flex justify-between items-center mb-6">
                 <h3 className="text-xl font-semibold text-gray-800">
                   Reasignar Lead - {leadToReassign.nombre}
@@ -6922,13 +6944,13 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                   Cancelar
                 </button>
               </div>
-            </div>
+            </Dialogo>
           </div>
         )}
 {/* Modal: Reasignación Masiva */}
 {showBulkReassignModal && (
   <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-    <div className="bg-white rounded-xl p-6 w-full max-w-2xl max-h-[80vh] overflow-y-auto">
+    <Dialogo onClose={() => setShowBulkReassignModal(false)} etiqueta="Reasignar leads seleccionados" className="bg-white rounded-xl p-6 w-full max-w-2xl max-h-[80vh] overflow-y-auto">
       <div className="flex justify-between items-center mb-6">
         <h3 className="text-xl font-semibold text-gray-800">
           Reasignación Masiva de Leads
@@ -7109,13 +7131,13 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
           Cancelar
         </button>
       </div>
-    </div>
+    </Dialogo>
   </div>
 )}
         {/* Modal: Observaciones del Lead */}
         {showObservacionesModal && editingLeadObservaciones && (
           <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <div className="bg-white rounded-xl p-6 w-full max-w-2xl">
+            <Dialogo onClose={() => setShowObservacionesModal(false)} etiqueta="Observaciones del lead" className="bg-white rounded-xl p-6 w-full max-w-2xl">
               <div className="flex justify-between items-center mb-6">
                 <h3 className="text-xl font-semibold text-gray-800">
                   Observaciones - {editingLeadObservaciones.nombre}
@@ -7188,14 +7210,14 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                   Cancelar
                 </button>
               </div>
-            </div>
+            </Dialogo>
           </div>
         )}
 
         {/* Modal: Historial del Lead */}
         {showHistorialModal && viewingLeadHistorial && (
           <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <div className="bg-white rounded-xl p-6 w-full max-w-2xl">
+            <Dialogo onClose={() => setShowHistorialModal(false)} etiqueta="Historial del lead" className="bg-white rounded-xl p-6 w-full max-w-2xl">
               <div className="flex justify-between items-center mb-6">
                 <h3 className="text-xl font-semibold text-gray-800">
                   Historial - {viewingLeadHistorial.nombre}
@@ -7268,14 +7290,14 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                   Cerrar
                 </button>
               </div>
-            </div>
+            </Dialogo>
           </div>
         )}
 
         {/* Modal: Nuevo Lead */}
         {showNewLeadModal && (
           <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <div className="bg-white rounded-xl p-6 w-full max-w-3xl">
+            <Dialogo onClose={() => setShowNewLeadModal(false)} etiqueta="Nuevo lead" className="bg-white rounded-xl p-6 w-full max-w-3xl">
               <div className="flex justify-between items-center mb-6">
                 <h3 className="text-xl font-semibold text-gray-800">Nuevo {voc('lead')}</h3>
                 <button onClick={() => setShowNewLeadModal(false)}>
@@ -7453,7 +7475,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                   Cancelar
                 </button>
               </div>
-            </div>
+            </Dialogo>
           </div>
         )}
 
@@ -7461,7 +7483,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
         {/* Modal: Usuario */}
         {showUserModal && (
           <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <div className="bg-white rounded-xl p-6 w-full max-w-lg">
+            <Dialogo onClose={() => setShowUserModal(false)} etiqueta="Usuario" className="bg-white rounded-xl p-6 w-full max-w-lg">
               <div className="flex justify-between items-center mb-6">
                 <h3 className="text-xl font-semibold text-gray-800">
                   {editingUser ? "Editar Usuario" : "Nuevo Usuario"}
@@ -7663,13 +7685,13 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                   Cancelar
                 </button>
               </div>
-            </div>
+            </Dialogo>
           </div>
         )}
 {/* Modal: Presupuesto Personalizado */}
 {showPresupuestoPersonalizadoModal && leadParaPresupuesto && (
   <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-    <div className="bg-white rounded-xl w-full max-w-5xl max-h-[95vh] overflow-y-auto m-4">
+    <Dialogo onClose={() => setShowPresupuestoPersonalizadoModal(false)} etiqueta="Presupuesto" className="bg-white rounded-xl w-full max-w-5xl max-h-[95vh] overflow-y-auto m-4">
       {/* Header con fondo rosa/rojo */}
       <div className="bg-gradient-to-r from-pink-500 to-red-500 text-white text-center py-4 rounded-t-xl">
         <p className="font-bold text-base px-4">
@@ -8019,13 +8041,13 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
           </button>
         </div>
       </div>
-    </div>
+    </Dialogo>
   </div>
 )}
 {/* Modal: Recordatorios del Lead */}
 {showRecordatoriosModal && leadParaRecordatorios && (
   <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-    <div className="bg-white rounded-xl p-6 w-full max-w-3xl max-h-[90vh] overflow-y-auto">
+    <Dialogo onClose={() => setShowRecordatoriosModal(false)} etiqueta="Recordatorios del lead" className="bg-white rounded-xl p-6 w-full max-w-3xl max-h-[90vh] overflow-y-auto">
       <div className="flex justify-between items-center mb-6">
         <div>
           <h3 className="text-xl font-semibold text-gray-800">
@@ -8159,14 +8181,14 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
           Cerrar
         </button>
       </div>
-    </div>
+    </Dialogo>
   </div>
 )}
 
 {/* Modal: Agregar Recordatorio */}
 {showAddRecordatorioModal && leadParaRecordatorios && (
   <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-    <div className="bg-white rounded-xl p-6 w-full max-w-lg">
+    <Dialogo onClose={() => setShowAddRecordatorioModal(false)} etiqueta="Nuevo recordatorio" className="bg-white rounded-xl p-6 w-full max-w-lg">
       <div className="flex justify-between items-center mb-6">
         <h3 className="text-xl font-semibold text-gray-800">
           ➕ Nuevo Recordatorio
@@ -8233,13 +8255,13 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
           Cancelar
         </button>
       </div>
-    </div>
+    </Dialogo>
   </div>
 )}
 {/* Modal: Cotizador Integrado */}
 {showCotizadorModal && leadParaCotizacion && (
   <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-    <div className="bg-white rounded-xl w-full max-w-6xl max-h-[95vh] overflow-y-auto m-4">
+    <Dialogo onClose={() => setShowCotizadorModal(false)} etiqueta="Cotizador" className="bg-white rounded-xl w-full max-w-6xl max-h-[95vh] overflow-y-auto m-4">
       <div className="bg-gradient-to-r from-blue-500 to-purple-500 text-white px-6 py-4 rounded-t-xl">
         <div className="flex justify-between items-center">
           <div>
@@ -8539,13 +8561,13 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
           </div>
         )}
       </div>
-    </div>
+    </Dialogo>
   </div>
 )}
 {/* Modal: Plantillas WhatsApp */}
 {showPlantillasModal && leadParaWhatsApp && (
   <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-    <div className="bg-white rounded-xl p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+    <Dialogo onClose={() => setShowPlantillasModal(false)} etiqueta="Plantillas de WhatsApp" className="bg-white rounded-xl p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
       <div className="flex justify-between items-center mb-6">
         <div>
           <h3 className="text-xl font-semibold text-gray-800">
@@ -8632,13 +8654,13 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
           </div>
         </button>
       </div>
-    </div>
+    </Dialogo>
   </div>
 )}
 {/* Modal: Notas Internas */}
 {showNotasModal && leadParaNotas && (
   <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-    <div className="bg-white rounded-xl p-6 w-full max-w-3xl max-h-[90vh] overflow-y-auto">
+    <Dialogo onClose={() => setShowNotasModal(false)} etiqueta="Notas internas" className="bg-white rounded-xl p-6 w-full max-w-3xl max-h-[90vh] overflow-y-auto">
       <div className="flex justify-between items-center mb-6">
         <div>
           <h3 className="text-xl font-semibold text-gray-800 flex items-center">
@@ -8776,13 +8798,13 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
           </button>
         </div>
       </div>
-    </div>
+    </Dialogo>
   </div>
 )}
 {/* Modal: Asignar/Editar Meta */}
 {showMetasModal && (
   <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-    <div className="bg-white rounded-xl p-6 w-full max-w-lg">
+    <Dialogo onClose={() => setShowMetasModal(false)} etiqueta="Meta del vendedor" className="bg-white rounded-xl p-6 w-full max-w-lg">
       <div className="flex justify-between items-center mb-6">
         <h3 className="text-xl font-semibold text-gray-800">
           {editingMeta && editingMeta.id ? '✏️ Editar Meta' : '🎯 Asignar Nueva Meta'}
@@ -8933,13 +8955,13 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
           Cancelar
         </button>
       </div>
-    </div>
+    </Dialogo>
   </div>
 )}
 {/* Modal: Asignar Tarea a Vendedor */}
 {showAsignarTareaModal && leadParaAsignarTarea && (
   <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-    <div className="bg-white rounded-xl p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+    <Dialogo onClose={() => setShowAsignarTareaModal(false)} etiqueta="Asignar tarea" className="bg-white rounded-xl p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
       <div className="flex justify-between items-center mb-6">
         <div>
           <h3 className="text-xl font-semibold text-gray-800">
@@ -9205,13 +9227,13 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
           Cancelar
         </button>
       </div>
-    </div>
+    </Dialogo>
   </div>
 )}
 {/* Modal: Seleccionar Lead para Asignar Tarea */}
 {showSeleccionarLeadModal && (
   <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-    <div className="bg-white rounded-xl p-6 w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+    <Dialogo onClose={() => setShowSeleccionarLeadModal(false)} etiqueta="Elegir lead" className="bg-white rounded-xl p-6 w-full max-w-4xl max-h-[90vh] overflow-y-auto">
       <div className="flex justify-between items-center mb-6">
         <h3 className="text-xl font-semibold text-gray-800">
           Seleccionar Lead para Asignar Tarea
@@ -9338,13 +9360,13 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
           Cancelar
         </button>
       </div>
-    </div>
+    </Dialogo>
   </div>
 )}
 {/* Modal: Reasignación Masiva */}
 {showReasignacionMasivaModal && (
   <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-    <div className="bg-white rounded-xl p-8 w-full max-w-2xl">
+    <Dialogo onClose={() => setShowReasignacionMasivaModal(false)} etiqueta="Reasignación masiva" className="bg-white rounded-xl p-8 w-full max-w-2xl">
       <div className="flex justify-between items-center mb-6">
         <h3 className="text-2xl font-bold text-gray-800">
           🔄 Reasignación Masiva de Leads
@@ -9444,9 +9466,10 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
           Cancelar
         </button>
       </div>
-    </div>
+    </Dialogo>
   </div>
 )}
+        </>)}
       </div>
 
 {/* WhatsApp Chat Panel */}
@@ -9463,19 +9486,6 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
   />
 )}
 
-{/* Panel de Llamadas */}
-{leadParaLlamar && (
-  <CallPanel
-    lead={{
-      id: leadParaLlamar.id,
-      nombre: leadParaLlamar.nombre,
-      telefono: leadParaLlamar.telefono
-    }}
-    onClose={() => setLeadParaLlamar(null)}
-    apiUrl={import.meta.env.VITE_API_URL || ''}
-    token={localStorage.getItem('token') || ''}
-  />
-)}
     </div>
   );
 }

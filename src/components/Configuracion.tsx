@@ -43,7 +43,7 @@ const SECCIONES: { key: Seccion; label: string }[] = [
 ];
 
 const TIPO_ETAPA_LABEL: Record<string, string> = {
-  abierta: 'En curso', ganada: 'Ganada', perdida: 'Perdida', invalida: 'Inválida', bloqueada: 'Bloqueada',
+  abierta: 'En curso', ganada: 'Ganada', perdida: 'Perdida', invalida: 'Inválida',
 };
 const TIPO_CAMPO_LABEL: Record<string, string> = {
   texto: 'Texto', texto_largo: 'Texto largo', numero: 'Número', moneda: 'Importe', fecha: 'Fecha',

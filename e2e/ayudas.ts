@@ -13,6 +13,8 @@ export type DatosE2E = {
   superadmin: { email: string; password: string };
   alta: { slug: string; dbUrl: string };
   mailArchivo: string;
+  /** Graph API de Meta falsa (testing/graphFalsa.js del backend) y los datos de la app de prueba. */
+  meta: { graph: string; pagina: string; token: string; secreto: string; verificar: string };
 };
 
 export const datos = (): DatosE2E => JSON.parse(process.env.E2E_DATOS || '{}');
@@ -120,6 +122,10 @@ export function bot(page: Page) {
   return {
     respuesta: () => page.request.post(`${base}/uso-ia`, { headers: h, data: { modelo: 'gpt-4o-mini', tokens_entrada: 1000, tokens_salida: 200 } }),
     derivar: (body: Record<string, unknown>) => page.request.post(`${base}/derivar`, { headers: h, data: body }),
+    /** El bot carga un lead (puede traer externalAdReply o referral del anuncio). */
+    alta: (body: Record<string, unknown>) => page.request.post(`${base}/whatsapp-bot`, { headers: h, data: body }),
+    /** El bot avisa el anuncio del primer mensaje (aunque el lead todavía no exista). */
+    anuncio: (body: Record<string, unknown>) => page.request.post(`${base}/whatsapp-anuncio`, { headers: h, data: body }),
   };
 }
 

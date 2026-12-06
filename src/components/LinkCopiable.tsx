@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import Dialogo from '../ui/Dialogo';
 
 /**
  * Link de invitación o de recuperación de contraseña para copiar y mandar a
@@ -57,14 +58,14 @@ export type Opciones = { titulo: string; mensaje: string; link: string; ayuda?: 
 export function DialogoLink({ titulo, mensaje, link, ayuda, cerrar }: Opciones & { cerrar: () => void }) {
   return (
     <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/40 p-4" onClick={cerrar}>
-      <div role="dialog" aria-modal="true" aria-label={titulo} className="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl space-y-3" onClick={(e) => e.stopPropagation()}>
+      <Dialogo onClose={cerrar} etiqueta={titulo} className="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl space-y-3" onClick={(e) => e.stopPropagation()}>
         <h2 className="text-lg font-semibold text-gray-900">{titulo}</h2>
         <p className="text-sm text-gray-600">{mensaje}</p>
         <LinkCopiable link={link} ayuda={ayuda} />
         <div className="flex justify-end">
           <button type="button" onClick={cerrar} className="px-4 py-2 text-sm rounded-lg border border-gray-300 hover:bg-gray-50">Listo</button>
         </div>
-      </div>
+      </Dialogo>
     </div>
   );
 }
