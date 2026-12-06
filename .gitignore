@@ -17,3 +17,8 @@ backups/
 wa-sessions/
 auth_info*/
 .wwebjs_auth/
+
+# E2E (Playwright)
+test-results/
+playwright-report/
+e2e/.auth/

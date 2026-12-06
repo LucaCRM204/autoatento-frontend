@@ -17,13 +17,16 @@ export function Button({ variante = 'primario', className = '', ...p }: ButtonHT
   );
 }
 
-export function Field({ label, ayuda, children }: { label: string; ayuda?: string; children: ReactNode }) {
+/** Campo con etiqueta. Con `grupo`, para varias opciones (botones): un <label> que envuelve
+ *  botones hace que tocar el texto active el primero. */
+export function Field({ label, ayuda, grupo, children }: { label: string; ayuda?: string; grupo?: boolean; children: ReactNode }) {
+  const Tag = grupo ? 'div' : 'label';
   return (
-    <label className="block">
+    <Tag className="block" {...(grupo ? { role: 'group', 'aria-label': label } : {})}>
       <span className="block text-sm font-medium text-slate-700 mb-1">{label}</span>
       {children}
       {ayuda && <span className="block text-xs text-slate-500 mt-1">{ayuda}</span>}
-    </label>
+    </Tag>
   );
 }
 
@@ -93,8 +96,8 @@ export function Confirmar({ abierto, titulo, texto, confirmarTexto = 'Confirmar'
   const bloqueado = !!escribir && tipeado.trim() !== escribir;
   return (
     <div className="fixed inset-0 z-40 bg-slate-900/50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onCancelar}>
-      <div className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
-        <h3 className="text-lg font-semibold text-slate-900">{titulo}</h3>
+      <div role="dialog" aria-modal="true" aria-labelledby="confirmar-titulo" className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+        <h3 id="confirmar-titulo" className="text-lg font-semibold text-slate-900">{titulo}</h3>
         <div className="text-sm text-slate-600">{texto}</div>
         {pedirMotivo && <Field label="Motivo (queda en la auditoría)"><Input value={motivo} onChange={(e) => setMotivo(e.target.value)} /></Field>}
         {escribir && <Field label={`Escribí "${escribir}" para confirmar`}><Input value={tipeado} onChange={(e) => setTipeado(e.target.value)} /></Field>}

@@ -25,6 +25,34 @@ type Message = {
   created_at: string;
 };
 
+const NOMBRE_ADJUNTO: Record<string, string> = {
+  image: '📷 Foto', imagen: '📷 Foto', audio: '🎤 Audio', ptt: '🎤 Audio', voice: '🎤 Audio',
+  video: '🎬 Video', document: '📄 Documento', documento: '📄 Documento', sticker: '🙂 Sticker', location: '📍 Ubicación',
+};
+
+/** Foto, audio o archivo de un mensaje (si no, las burbujas de solo-adjunto quedaban vacías). */
+function Adjunto({ msg }: { msg: Message }) {
+  if (!msg.media_type) return null;
+  const tipo = msg.media_type.toLowerCase();
+  const url = msg.media_url && /^https?:\/\//i.test(msg.media_url) ? msg.media_url : null;
+  if (url && (tipo === 'image' || tipo === 'imagen' || tipo === 'sticker')) {
+    return (
+      <a href={url} target="_blank" rel="noopener noreferrer" className="block mb-1">
+        <img src={url} alt="Foto del chat" className="rounded max-h-60 max-w-full" loading="lazy" />
+      </a>
+    );
+  }
+  if (url && (tipo === 'audio' || tipo === 'ptt' || tipo === 'voice')) {
+    return <audio controls src={url} className="max-w-full mb-1" />;
+  }
+  const nombre = NOMBRE_ADJUNTO[tipo] || '📎 Archivo';
+  return (
+    <p className="text-sm text-gray-600 mb-0.5">
+      {url ? <a href={url} target="_blank" rel="noopener noreferrer" className="underline">{nombre}</a> : `${nombre} (se ve en el teléfono)`}
+    </p>
+  );
+}
+
 type Conversation = {
   phone: string;
   nombre: string | null;
@@ -167,7 +195,8 @@ export default function WhatsAppPanel({ lead, onClose }: Props) {
           isOut ? 'bg-green-100 text-gray-800 rounded-tr-none' : 'bg-white text-gray-800 rounded-tl-none'
         }`}>
           {autor && <p className="text-[10px] font-semibold mb-0.5 text-green-700">{autor}</p>}
-          <p className="text-sm whitespace-pre-wrap break-words">{msg.message}</p>
+          <Adjunto msg={msg} />
+          {msg.message && <p className="text-sm whitespace-pre-wrap break-words">{msg.message}</p>}
           <div className="flex items-center justify-end gap-1 mt-1">
             <span className="text-[10px] text-gray-400">{hora(msg)}</span>
             {isOut && <CheckCheck size={12} className="text-blue-400" />}

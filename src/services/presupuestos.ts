@@ -1,3 +1,4 @@
+import { diaLocal } from '../utils/fechas';
 /** Datos que carga el vendedor en el modal "Presupuesto personalizado". */
 export type DatosPresupuesto = {
   cliente: string;
@@ -40,7 +41,7 @@ function nombreArchivo(cliente: string): string {
   const limpio = cliente
     .normalize('NFD').replace(/[̀-ͯ]/g, '')
     .replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').toLowerCase() || 'cliente';
-  return `presupuesto_${limpio}_${new Date().toISOString().slice(0, 10)}.pdf`;
+  return `presupuesto_${limpio}_${diaLocal()}.pdf`;
 }
 
 /**

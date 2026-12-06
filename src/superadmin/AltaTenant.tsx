@@ -28,7 +28,7 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
   const [timezone, setTimezone] = useState(ZONAS[0]);
   const [waBotUrl, setWaBotUrl] = useState('');
   const [modulos, setModulos] = useState<Record<string, boolean>>(
-    Object.fromEntries(MODULOS.map((m) => [m.key, !['multi_marca', 'motos', 'scoring'].includes(m.key)])));
+    Object.fromEntries(MODULOS.map((m) => [m.key, true])));
   const [ownerEmail, setOwnerEmail] = useState('');
   const [ownerNombre, setOwnerNombre] = useState('');
   const [ownerPass, setOwnerPass] = useState('');
@@ -125,10 +125,10 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
               : <span className="text-amber-700">{cfg ? 'el backend no tiene BASE_DOMAIN: el CRM se abre solo por los dominios propios' : '…'}</span>}
           </div>
           <div className="sm:col-span-2">
-            <Field label="Rubro" ayuda="Carga las etapas del embudo, los campos, las etiquetas, las plantillas y los prompts del bot y del agente. El cliente después lo adapta desde Configuración.">
+            <Field label="Rubro" grupo ayuda="Carga las etapas del embudo, los campos, las etiquetas, las plantillas y los prompts del bot y del agente. El cliente después lo adapta desde Configuración.">
               <div className="grid gap-2 sm:grid-cols-3">
                 {(cfg?.rubros || []).map((r) => (
-                  <button key={r.key} type="button" onClick={() => elegirRubro(r.key)}
+                  <button key={r.key} type="button" onClick={() => elegirRubro(r.key)} aria-pressed={rubro === r.key}
                     className={`text-left rounded-lg border px-3 py-2 ${rubro === r.key ? 'border-orange-500 bg-orange-50 ring-1 ring-orange-500' : 'border-slate-200 hover:bg-slate-50'}`}>
                     <div className="text-sm font-semibold text-slate-900">{r.nombre}</div>
                     <div className="text-xs text-slate-500">{r.descripcion}</div>

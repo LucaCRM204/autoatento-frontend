@@ -77,14 +77,11 @@ export const MODULOS: { key: string; nombre: string; ayuda: string }[] = [
   { key: 'agente_ia', nombre: 'Agente IA', ayuda: 'Bandeja del agente y seguimiento automático' },
   { key: 'whatsapp_bot', nombre: 'Bot de WhatsApp', ayuda: 'Admin del bot y webhook de leads del bot' },
   { key: 'chat_whatsapp', nombre: 'Chat de WhatsApp', ayuda: 'Mini chat por lead dentro del CRM' },
-  { key: 'presupuestos', nombre: 'Presupuestos', ayuda: 'Plantillas y presupuesto en PDF' },
+  { key: 'presupuestos', nombre: 'Presupuestos', ayuda: 'Presupuesto en PDF desde un lead' },
   { key: 'metas', nombre: 'Metas', ayuda: 'Gestión de metas por vendedor' },
   { key: 'ranking', nombre: 'Ranking', ayuda: 'Ranking de vendedores' },
   { key: 'analytics', nombre: 'Análisis diario', ayuda: 'Reportes para dirección' },
   { key: 'asignar_tareas', nombre: 'Asignar tareas', ayuda: 'Tareas de supervisores a vendedores' },
-  { key: 'multi_marca', nombre: 'Multi marca', ayuda: 'Varias marcas en el mismo CRM' },
-  { key: 'motos', nombre: 'Motos', ayuda: 'Concesionarias de motos' },
-  { key: 'scoring', nombre: 'Scoring', ayuda: 'Puntaje de leads' },
 ];
 
 export const SECRETOS: { key: string; nombre: string; ayuda: string }[] = [

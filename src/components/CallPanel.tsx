@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { PhoneOff, Clock, Save } from 'lucide-react';
 import { getTenantSlug } from '../tenant/store';
 import { linkWhatsApp } from '../utils/telefono';
+import { avisar, mensajeDeError } from '../ui/avisos';
 
 type Props = {
   lead: { id: number; nombre: string; telefono: string };
@@ -70,7 +71,7 @@ export default function CallPanel({ lead, onClose, onCallSaved, apiUrl, token }:
       onCallSaved?.();
       onClose();
     } catch (err) {
-      console.error('Error saving call:', err);
+      avisar(mensajeDeError(err, 'No se pudo guardar la llamada. Probá de nuevo.'), 'error');
     }
     setSaving(false);
   };

@@ -38,13 +38,15 @@ export default function WhatsAppEstado({ onAbrir }: { onAbrir?: () => void }) {
   return (
     <div className="mt-1 text-xs">
       <button type="button" onClick={() => (e.sesiones ? setAbierto((x) => !x) : onAbrir?.())}
-        className={`flex items-center gap-2 ${t.texto}`} title="Estado de WhatsApp">
+        className={`flex items-center gap-2 ${t.texto}`} title="Estado de WhatsApp" aria-expanded={e.sesiones ? abierto : undefined}>
         <span className={`w-2 h-2 rounded-full ${t.punto}`} />
         {t.label}{e.total > 1 && e.resumen !== 'sin_configurar' ? ` (${e.conectadas}/${e.total})` : ''}
       </button>
       {abierto && e.sesiones && (
         <div className="mt-2 space-y-1 pl-4">
-          {e.sesiones.length === 0 && <div className="text-gray-500">Todavía no hay números vinculados.</div>}
+          {e.resumen === 'sin_respuesta'
+            ? <div className="text-red-600">El bot de WhatsApp no responde: los mensajes no se están atendiendo. Avisale a PymeAtenta.</div>
+            : e.sesiones.length === 0 && <div className="text-gray-500">Todavía no hay números vinculados.</div>}
           {e.sesiones.map((s, i) => (
             <div key={i} className="flex items-center gap-2 text-gray-600">
               <span className={`w-1.5 h-1.5 rounded-full ${s.estado === 'connected' ? 'bg-green-500' : 'bg-gray-400'}`} />

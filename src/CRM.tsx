@@ -12,6 +12,7 @@ import {
   Settings,
   Home,
   X,
+  Menu,
   Trash2,
   Edit3,
   Bell,
@@ -44,6 +45,7 @@ import WhatsAppEstado from "./components/WhatsAppEstado";
 import { prefijoTenant } from "./tenant/rutas";
 import { avisar, confirmar, mensajeDeError, estadoHttp } from "./ui/avisos";
 import { telefonoInternacional } from "./utils/telefono";
+import { diaLocal, mesLocal } from "./utils/fechas";
 import { exportarLeadsExcel, rangoDelMes, ROLES_EXPORTAN } from "./services/exportar";
 import { CamposNuevoLead, EtiquetaSelector, CamposFicha, ResumenLead } from "./components/CamposLead";
 import { leerCamposNuevoLead, limpiarCamposNuevoLead } from "./components/camposNuevoLead";
@@ -289,7 +291,7 @@ type NotaInterna = {
 };
 export default function CRM() {
   // Multi-tenant: branding, módulos y config del tenant (ver src/tenant)
-  const { tenant, modulo, nombreMarca } = useTenant();
+  const { tenant, modulo, nombreMarca, recargar: recargarTenant } = useTenant();
   const WHATSAPP_BOT_URL = tenant.config.wa_bot_url || "";
   const [users, setUsers] = useState<Usuario[]>([]);
   const [leads, setLeads] = useState<LeadRow[]>([]);
@@ -301,6 +303,8 @@ export default function CRM() {
   const [currentUser, setCurrentUser] = useState<Usuario | null>(null);
   const rolActual: string = currentUser?.role ?? "";
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  // Menú lateral en el celular (en pantallas grandes siempre está a la vista)
+  const [menuAbierto, setMenuAbierto] = useState(false);
   const [activeSection, setActiveSection] = useState<
   Seccion
 >("dashboard");
@@ -312,6 +316,8 @@ export default function CRM() {
   });
   // Error al traer los datos después de entrar (no es un problema de contraseña)
   const [errorCarga, setErrorCarga] = useState("");
+  // Mientras llegan usuarios y leads no se muestran listas vacías ni contadores en 0
+  const [cargandoDatos, setCargandoDatos] = useState(false);
   const [selectedEstado, setSelectedEstado] = useState<string | null>(null);
   const [selectedTeam, setSelectedTeam] = useState<string>("todos");
 
@@ -330,7 +336,7 @@ export default function CRM() {
   // Período para el reporte "Leads por Gerencia × Fuente"
   const [gerenciaReportPeriod, setGerenciaReportPeriod] = useState<"day" | "week" | "month">("day");
   const [gerenciaReportNivel, setGerenciaReportNivel] = useState<"gerencia" | "supervisor">("gerencia");
-  const [gerenciaReportDate, setGerenciaReportDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [gerenciaReportDate, setGerenciaReportDate] = useState<string>(diaLocal());
   // Estados para paginación de leads
   const [currentPage, setCurrentPage] = useState(1);
   const LEADS_PER_PAGE = 30;
@@ -515,6 +521,7 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
 
   // Datos del CRM después de entrar. Si falla, la sesión sigue abierta y se ofrece reintentar.
   const cargarDatos = async (u: Usuario) => {
+    setCargandoDatos(true);
     try {
       const [uu, ll] = await Promise.all([listUsers(), listLeads()]);
       const mappedLeads: LeadRow[] = (ll || []).map(leadDesdeApi);
@@ -526,6 +533,7 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
         localStorage.setItem("user", JSON.stringify({ ...u, ...fresco }));
       }
       setLeads(mappedLeads);
+      setCargandoDatos(false);
       cargarRecordatoriosPendientes();
 
       try {
@@ -534,10 +542,11 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
     setMetas(mm || []);
   }
 } catch (error) {
-  console.error('Error cargando metas:', error);
+  avisar(mensajeDeError(error, 'No se pudieron cargar las metas.'), 'error');
 }
 
     } catch (err) {
+      setCargandoDatos(false);
       if (estadoHttp(err) === 401) return; // el interceptor ya cerró la sesión
       setErrorCarga(mensajeDeError(err, "No se pudieron cargar tus datos. Revisá la conexión y tocá Reintentar."));
     }
@@ -569,8 +578,8 @@ useEffect(() => {
   try {
     const { token, user } = JSON.parse(imp);
     if (token) handleLogin(user?.email || "", "", { token, user });
-  } catch (e) {
-    console.error("Sesión de soporte inválida:", e);
+  } catch {
+    avisar("El acceso de soporte no es válido o venció. Pedí uno nuevo desde el panel.", "error");
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps
 }, []);
@@ -686,7 +695,7 @@ const plantillasWhatsApp: Record<string, { nombre: string; emoji: string; planti
       return leads.filter((l) => l.vendedor && teamUserIds.includes(l.vendedor));
     }
 
-    return getFilteredLeads();
+    return leadsDelTablero();
   };
 
   /** Excel del tablero: mismos filtros que se ven (equipo, mes y tipo de fecha), armado por el servidor. */
@@ -999,8 +1008,7 @@ const getFilteredAndSearchedLeads = () => {
             vendedorNombre.includes(searchLower) ||
             creadoPorNombre.includes(searchLower)
           );
-        } catch (e) {
-          console.error('Error en búsqueda:', e);
+        } catch {
           return false;
         }
       });
@@ -1143,7 +1151,7 @@ useEffect(() => {
       setLeadToReassign(null);
       setSelectedVendorForReassign(null);
     } catch (e) {
-      console.error("No pude reasignar el lead", e);
+      avisar(mensajeDeError(e, "No se pudo reasignar el lead. Probá de nuevo."), "error");
     }
   };
 
@@ -1218,8 +1226,7 @@ useEffect(() => {
       setBulkReassignVendorId(null);
       setSelectedLeads(new Set());
       
-    } catch (error) {
-      console.error('Error en reasignación masiva:', error);
+    } catch {
       avisar('Error al reasignar los leads. Por favor intenta nuevamente.');
     }
   };
@@ -1258,9 +1265,9 @@ useEffect(() => {
       const res = await api.get(`/notas/leads/${lead.id}/notas`);
       const notas = (res.data.notas || []).map(mapNotaApi);
       actualizarLeadLocal(lead.id, (l) => ({ ...l, notasInternas: notas, notasCount: notas.length, notasSinLeer: 0 }));
-      api.post(`/notas/leads/${lead.id}/notas/leidas`).catch((e) => console.error("Error marcando notas leídas:", e));
+      api.post(`/notas/leads/${lead.id}/notas/leidas`).catch(() => { /* marcar como leídas no es crítico */ });
     } catch (e) {
-      console.error("Error cargando notas:", e);
+      avisar(mensajeDeError(e, "No se pudieron cargar las notas."), "error");
     }
   };
 
@@ -1271,7 +1278,7 @@ useEffect(() => {
       const recs = (res.data.recordatorios || []).map(mapRecordatorioApi);
       actualizarLeadLocal(lead.id, (l) => ({ ...l, recordatorios: recs }));
     } catch (e) {
-      console.error("Error cargando recordatorios:", e);
+      avisar(mensajeDeError(e, "No se pudieron cargar los recordatorios."), "error");
     }
   };
 
@@ -1285,8 +1292,8 @@ useEffect(() => {
         notasInternas: l.notasInternas ? [...l.notasInternas, nota] : undefined,
         notasCount: (l.notasCount || 0) + 1,
       }));
-    } catch (e) {
-      console.error("Error guardando nota automática:", e);
+    } catch {
+      // la nota automática es un extra: si falla, el cambio principal ya quedó guardado
     }
   };
 
@@ -1302,8 +1309,8 @@ useEffect(() => {
         porLead.set(r.lead_id, lista);
       }
       setLeads((prev) => prev.map((l) => (porLead.has(l.id) ? { ...l, recordatorios: porLead.get(l.id) } : l)));
-    } catch (e) {
-      console.error("Error cargando recordatorios pendientes:", e);
+    } catch {
+      // se reintenta en la próxima carga; no interrumpe
     }
   };
 
@@ -1333,8 +1340,7 @@ useEffect(() => {
         recordatorios: [...(l.recordatorios || []), nuevo],
       }));
       setShowAddRecordatorioModal(false);
-    } catch (e) {
-      console.error("Error creando recordatorio:", e);
+    } catch {
       avisar("No se pudo guardar el recordatorio. Probá de nuevo.");
     }
   };
@@ -1347,7 +1353,6 @@ const handleEliminarRecordatorio = async (leadId: number, recordatorioId: number
       recordatorios: l.recordatorios?.filter((r) => r.id !== recordatorioId),
     }));
   } catch (e) {
-    console.error("Error eliminando recordatorio:", e);
     avisar(mensajeDeError(e, "No se pudo eliminar el recordatorio"));
   }
 };
@@ -1391,7 +1396,7 @@ const handleToggleRecordatorio = async (leadId: number, recordatorioId: number) 
   try {
     await api.put(`/recordatorios/recordatorios/${recordatorioId}`, { completado });
   } catch (e) {
-    console.error("Error actualizando recordatorio:", e);
+    avisar(mensajeDeError(e, "No se pudo actualizar el recordatorio."), "error");
     actualizarLeadLocal(leadId, (l) => ({
       ...l,
       recordatorios: l.recordatorios?.map((r) => (r.id === recordatorioId ? { ...r, completado: !completado } : r)),
@@ -1585,7 +1590,7 @@ const cargarTareas = async () => {
     const manuales = (res.data.tareas || []).map(mapTareaApi);
     setTareasPendientes((prev) => [...manuales, ...prev.filter((t) => !t.manual)]);
   } catch (e) {
-    console.error("Error cargando tareas:", e);
+    avisar(mensajeDeError(e, "No se pudieron cargar las tareas."), "error");
   }
 };
 
@@ -1705,8 +1710,7 @@ const handleAsignarTareaAVendedor = async () => {
       setLeads((prev) => prev.filter((l) => l.id !== leadToDelete.id));
       setShowDeleteLeadConfirmModal(false);
       setLeadToDelete(null);
-    } catch (e) {
-      console.error("No pude eliminar el lead", e);
+    } catch {
       avisar("Error al eliminar el lead. Por favor, intenta nuevamente.");
     }
   };
@@ -1729,8 +1733,8 @@ const handleAsignarTareaAVendedor = async () => {
         leadNombre: a.lead_nombre || null,
       }));
       setAlerts((prev) => [...mapped, ...prev.filter((a) => a.id < 0)]);
-    } catch (e) {
-      console.error("Error cargando alertas:", e);
+    } catch {
+      // se reintenta en la próxima carga; no interrumpe
     }
   };
 
@@ -1738,17 +1742,17 @@ const handleAsignarTareaAVendedor = async () => {
     api
       .post("/alertas", { userId, type, message })
       .then(() => { if (userId === currentUser?.id) cargarAlertas(); })
-      .catch((e) => console.error("Error guardando alerta:", e));
+      .catch(() => { /* la alerta igual se muestra en esta sesión */ });
   };
 
   const marcarAlertaLeida = (id: number) => {
     setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, read: true } : a)));
-    if (id > 0) api.put(`/alertas/${id}/leer`).catch((e) => console.error("Error marcando alerta:", e));
+    if (id > 0) api.put(`/alertas/${id}/leer`).catch(() => { /* marcar como leída no es crítico */ });
   };
 
   const marcarTodasLeidas = () => {
     setAlerts((prev) => prev.map((a) => (a.userId === currentUser?.id ? { ...a, read: true } : a)));
-    api.put("/alertas/leer-todas").catch((e) => console.error("Error marcando alertas:", e));
+    api.put("/alertas/leer-todas").catch(() => { /* marcar como leídas no es crítico */ });
   };
 
   // Alertas del backend (Agente IA, recordatorios vencidos, asignaciones):
@@ -1774,6 +1778,24 @@ const handleAsignarTareaAVendedor = async () => {
     );
   };
 
+/** Tablero: dueño y director cuentan todo lo que ven (incluidos los sin asignar); el resto, lo asignado a su equipo. */
+/** Etapas que se pueden elegir a mano: las "bloqueadas" (ej. Rechazado por Supervisor) solo las pone el sistema. */
+const opcionesEstado = (actual: string) =>
+  Object.entries(estados).filter(([key, e]) => e.tipo !== "bloqueada" || key === actual);
+// Mi Equipo: leads del equipo en el mes/año elegidos en el Dashboard (tarjetas y lista usan lo mismo)
+  const leadsMiEquipoDelPeriodo = () => {
+    const delEquipo = getFilteredLeadsByTeam(["owner", "director"].includes(rolActual) ? selectedTeam : undefined);
+    if (!selectedMonth || !selectedYear) return delEquipo;
+    const mes = `${selectedYear}-${selectedMonth}`;
+    return delEquipo.filter((lead) => {
+      const d = dateFilterType === "status_change"
+        ? (lead.last_status_change || lead.fecha || lead.created_at)
+        : (lead.fecha || lead.created_at);
+      return !!d && mesLocal(new Date(d)) === mes;
+    });
+  };
+const leadsDelTablero = () => (["owner", "director", "dueño"].includes(rolActual) ? leads : getFilteredLeads());
+
 const getDashboardStats = (teamFilter?: string) => {
     let filteredLeads: LeadRow[];
     
@@ -1781,7 +1803,7 @@ const getDashboardStats = (teamFilter?: string) => {
       const teamUserIds = getTeamUserIds(teamFilter);
       filteredLeads = leads.filter((l) => l.vendedor && teamUserIds.includes(l.vendedor));
     } else {
-      filteredLeads = getFilteredLeads();
+      filteredLeads = leadsDelTablero();
     }
     
     // FILTRO POR FECHA (esta parte es NUEVA)
@@ -1815,7 +1837,7 @@ const getDashboardStats = (teamFilter?: string) => {
       const teamUserIds = getTeamUserIds(teamFilter);
       filteredLeads = leads.filter((l) => l.vendedor && teamUserIds.includes(l.vendedor));
     } else {
-      filteredLeads = getFilteredLeads();
+      filteredLeads = leadsDelTablero();
     }
     
     // FILTRO POR FECHA (esta parte es NUEVA)
@@ -1915,7 +1937,7 @@ const getDashboardStats = (teamFilter?: string) => {
 
       addHistorialEntry(leadId, newStatus);
     } catch (e) {
-      console.error("No pude actualizar estado del lead", e);
+      avisar(mensajeDeError(e, "No se pudo cambiar el estado del lead. Probá de nuevo."), "error");
     }
   };
 
@@ -1931,7 +1953,7 @@ const getDashboardStats = (teamFilter?: string) => {
       setShowObservacionesModal(false);
       setEditingLeadObservaciones(null);
     } catch (e) {
-      console.error("No pude actualizar observaciones del lead", e);
+      avisar(mensajeDeError(e, "No se pudieron guardar las observaciones. Probá de nuevo."), "error");
     }
   };
 
@@ -1941,7 +1963,7 @@ const getDashboardStats = (teamFilter?: string) => {
       const res = await api.get(`/leads/${leadId}/history`);
       setHistorialData(res.data.history || []);
     } catch (e) {
-      console.error("Error fetching history:", e);
+      avisar(mensajeDeError(e, "No se pudo cargar el historial."), "error");
       setHistorialData([]);
     }
     setHistorialLoading(false);
@@ -2034,7 +2056,7 @@ const getDashboardStats = (teamFilter?: string) => {
         notas: `Creado por: ${currentUser?.name}${infoUsado ? `\nInfo usado: ${infoUsado}` : ''}${entrega ? '\nEntrega usado: Sí' : ''}`,
         estado: "nuevo",
         fuente,
-        fecha: fecha || new Date().toISOString().split('T')[0],
+        fecha: fecha || diaLocal(),
         vendedor: vendedor_id,
         sin_asignar: !autoAssign && !vendedor_id,
       };
@@ -2110,7 +2132,7 @@ const handleReasignacionMasiva = async () => {
 
     // Distribuir leads equitativamente (round-robin)
     const leadsArray = Array.from(selectedLeads);
-    const hoy = new Date().toISOString().split('T')[0]; // YYYY-MM-DD (mismo formato que el backend)
+    const hoy = diaLocal(); // YYYY-MM-DD (mismo formato que el backend)
     let vendedorIndex = 0;
     let ok = 0;
     const fallidos: number[] = [];
@@ -2129,8 +2151,7 @@ const handleReasignacionMasiva = async () => {
           fecha: hoy,
         });
         ok++;
-      } catch (e) {
-        console.error(`No se pudo reasignar lead ${leadId}:`, e);
+      } catch {
         fallidos.push(leadId);
       }
     }
@@ -2156,8 +2177,7 @@ const handleReasignacionMasiva = async () => {
     } else {
       avisar(`⚠️ ${ok} reasignados a ${gerenteNombre}. ${fallidos.length} fallaron (IDs: ${fallidos.join(', ')}). Revisá la consola.`);
     }
-  } catch (error) {
-    console.error("Error en reasignación masiva:", error);
+  } catch {
     avisar("Error al reasignar leads");
   }
 };
@@ -2209,6 +2229,14 @@ const handleReasignacionMasiva = async () => {
       .sort((x, y) => (RANGO[y.role] ?? 9) - (RANGO[x.role] ?? 9) || String(x.name).localeCompare(String(y.name)));
   };
 
+  /** A quién reporta lo elegido en el modal: lo elegido si es válido; si no (ej. la lista
+   *  todavía no había cargado al abrir), el primero válido, que es lo que muestra el select. */
+  const jefeDelModal = (): number | null => {
+    if (modalRole === "owner") return null;
+    const jefes = validManagersByRole(modalRole);
+    return jefes.some((j) => j.id === modalReportsTo) ? modalReportsTo : jefes[0]?.id ?? null;
+  };
+
   /** Roles que se ofrecen en el modal: uno mismo no se cambia el rol. */
   const rolesParaModal = (u: Usuario | null): string[] => {
     if (u && u.id === currentUser?.id) return [u.role];
@@ -2255,7 +2283,7 @@ const handleReasignacionMasiva = async () => {
       avisar("El email no es válido", "error");
       return;
     }
-    const finalReportsTo = modalRole === "owner" ? null : modalReportsTo ?? null;
+    const finalReportsTo = jefeDelModal();
     if (modalRole !== "owner" && !finalReportsTo) {
       avisar("Elegí a quién reporta", "error");
       return;
@@ -2387,8 +2415,7 @@ const handleAgregarNota = async () => {
       notasCount: (l.notasCount || 0) + 1,
     }));
     if (textarea) textarea.value = "";
-  } catch (e) {
-    console.error("Error guardando nota:", e);
+  } catch {
     avisar("No se pudo guardar la nota. Probá de nuevo.");
   }
 };
@@ -2403,40 +2430,27 @@ const handleEliminarNota = async (leadId: number, notaId: number) => {
       notasCount: Math.max(0, (l.notasCount || 1) - 1),
     }));
   } catch (e) {
-    console.error("Error eliminando nota:", e);
     avisar(mensajeDeError(e, "No se pudo eliminar la nota"));
   }
 };
 
 // Función para calcular meta del mes actual
 const getMetaActual = (vendedor_id: number) => {
-  const mesActual = new Date().toISOString().slice(0, 7);
+  const mesActual = mesLocal();
   return metas.find(m => m.vendedor_id === vendedor_id && m.mes === mesActual);
 };
 
 // Función para calcular progreso del mes
-const getProgresoMes = (vendedor_id: number) => {
-  const mesActual = new Date().toISOString().slice(0, 7);
-  const year = mesActual.split('-')[0];
-  const month = mesActual.split('-')[1];
-  
+// Leads del vendedor que se movieron en el mes (YYYY-MM, hora local) y cuántos son venta.
+// Una venta cuenta en el mes en que pasó a "ganada" (su último cambio de etapa).
+const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
   const leadsDelMes = leads.filter((lead) => {
     if (lead.vendedor !== vendedor_id) return false;
-    
     const dateToCheck = lead.last_status_change || lead.fecha || lead.created_at;
-    if (!dateToCheck) return false;
-    
-    const leadDate = new Date(dateToCheck);
-    const leadMonth = (leadDate.getMonth() + 1).toString().padStart(2, '0');
-    const leadYear = leadDate.getFullYear().toString();
-    
-    return leadMonth === month && leadYear === year;
+    return !!dateToCheck && mesLocal(new Date(dateToCheck)) === mes;
   });
-  
-  const ventasDelMes = leadsDelMes.filter(l => esGanada(l.estado)).length;
-  
   return {
-    ventas: ventasDelMes,
+    ventas: leadsDelMes.filter((l) => esGanada(l.estado)).length,
     leads: leadsDelMes.length,
   };
 };
@@ -2459,7 +2473,7 @@ const getProgresoMes = (vendedor_id: number) => {
 
           <div className="space-y-6">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Email</label>
+              <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-2">Email</label>
               <input
                 type="email"
                 id="email"
@@ -2468,7 +2482,7 @@ const getProgresoMes = (vendedor_id: number) => {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Contraseña</label>
+              <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-2">Contraseña</label>
               <input
                 type="password"
                 id="password"
@@ -2509,18 +2523,44 @@ const getProgresoMes = (vendedor_id: number) => {
 
   // ===== UI autenticada =====
   return (
-    <div className="min-h-screen bg-gray-100 flex">
-      {/* Sidebar */}
-      <div className="bg-white text-gray-900 border-r border-borde w-64 min-h-screen p-4 flex flex-col">
+    <div className="min-h-screen bg-gray-100 md:flex">
+      {/* Barra superior del celular: marca y botón del menú */}
+      <div className="md:hidden sticky top-0 z-30 flex items-center gap-3 bg-white border-b border-borde px-3 py-2">
+        <button
+          type="button"
+          onClick={() => setMenuAbierto(true)}
+          className="rounded-lg p-2 text-gray-700 hover:bg-gray-100"
+          aria-label="Abrir menú"
+        >
+          <Menu size={24} />
+        </button>
+        <BrandMark tenant={tenant} size={32} />
+        <span className="min-w-0 flex-1 truncate font-semibold text-gray-900">{nombreMarca}</span>
+      </div>
+      {menuAbierto && (
+        <div className="fixed inset-0 z-40 bg-black/40 md:hidden" onClick={() => setMenuAbierto(false)} aria-hidden="true" />
+      )}
+      {/* Sidebar: fija en pantallas grandes, cajón deslizable en el celular */}
+      <div
+        className={`bg-white text-gray-900 border-r border-borde w-72 md:w-64 p-4 flex flex-col fixed inset-y-0 left-0 z-50 overflow-y-auto transition-transform duration-200 md:static md:z-auto md:min-h-screen md:translate-x-0 ${menuAbierto ? "translate-x-0" : "-translate-x-full"}`}
+      >
         <div className="mb-8">
           <div className="flex items-center mb-4">
-            <div className="relative">
+            <div className="relative shrink-0">
               <BrandMark tenant={tenant} size={40} />
             </div>
-            <div className="ml-3">
-              <h1 className="text-xl font-bold text-gray-900">{nombreMarca}</h1>
+            <div className="ml-3 min-w-0 flex-1">
+              <h1 className="text-lg font-bold leading-tight text-gray-900 break-words">{nombreMarca}</h1>
               <p className="text-xs text-gray-600">CRM</p>
             </div>
+            <button
+              type="button"
+              onClick={() => setMenuAbierto(false)}
+              className="md:hidden ml-2 rounded-lg p-2 text-gray-500 hover:bg-gray-100"
+              aria-label="Cerrar menú"
+            >
+              <X size={20} />
+            </button>
           </div>
 
           <div className="text-sm text-gray-700">
@@ -2540,7 +2580,7 @@ const getProgresoMes = (vendedor_id: number) => {
           </div>
           {(modulo("whatsapp_bot") || modulo("chat_whatsapp")) && (
             <WhatsAppEstado
-              onAbrir={modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual)) ? () => setActiveSection("whatsapp_admin") : undefined}
+              onAbrir={modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual)) ? () => { setActiveSection("whatsapp_admin"); setMenuAbierto(false); } : undefined}
             />
           )}
         </div>
@@ -2591,7 +2631,7 @@ const getProgresoMes = (vendedor_id: number) => {
   })().map(({ key, label, Icon, badge }) => (
             <button
               key={key}
-              onClick={() => setActiveSection(key as Seccion)}
+              onClick={() => { setActiveSection(key as Seccion); setMenuAbierto(false); }}
               className={`w-full flex items-center justify-between space-x-3 px-3 py-2 rounded-lg transition-colors ${
                 activeSection === key
                   ? "bg-primario text-white"
@@ -2624,8 +2664,8 @@ const getProgresoMes = (vendedor_id: number) => {
               try {
                 // Llamar al endpoint de logout
                 await api.post('/auth/logout');
-              } catch (error) {
-                console.error('Error al cerrar sesión:', error);
+              } catch {
+                // Sin conexión: la sesión se cierra igual en este dispositivo
               } finally {
                 // Limpiar todo el storage local
                 localStorage.removeItem('token');
@@ -2661,7 +2701,15 @@ const getProgresoMes = (vendedor_id: number) => {
      
 
       {/* Main */}
-      <div className="flex-1 p-6">
+      <div className="relative flex-1 min-w-0 p-3 sm:p-6" aria-busy={cargandoDatos}>
+        {cargandoDatos && (
+          <div role="status" className="absolute inset-0 z-20 flex items-start justify-center bg-gray-100 pt-24">
+            <div className="flex items-center gap-3 text-gray-600">
+              <span className="h-5 w-5 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600" />
+              Cargando tus datos…
+            </div>
+          </div>
+        )}
         {errorCarga && (
           <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
             <span>{errorCarga}</span>
@@ -2671,9 +2719,9 @@ const getProgresoMes = (vendedor_id: number) => {
         {/* Dashboard */}
         {activeSection === "dashboard" && (
           <div className="space-y-6">
-            <div className="flex items-center justify-between">
-  <h2 className="text-3xl font-bold text-gray-800">Dashboard</h2>
-  <div className="flex items-center space-x-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+  <h2 className="text-2xl sm:text-3xl font-bold text-gray-800">Dashboard</h2>
+  <div className="flex flex-wrap items-center gap-2">
     {["owner", "director", "dueño"].includes(rolActual) && (
       <select
         value={selectedTeam}
@@ -2751,7 +2799,7 @@ const getProgresoMes = (vendedor_id: number) => {
                 return (
                   <>
                     <div className="bg-white rounded-xl shadow-lg p-6">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
                           <p className="text-sm font-medium text-gray-600">Total Leads</p>
                           <p className="text-3xl font-bold text-gray-900">
@@ -2764,7 +2812,7 @@ const getProgresoMes = (vendedor_id: number) => {
                       </div>
                     </div>
                     <div className="bg-white rounded-xl shadow-lg p-6">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
                           <p className="text-sm font-medium text-gray-600">Ventas</p>
                           <p className="text-3xl font-bold text-green-600">
@@ -2777,7 +2825,7 @@ const getProgresoMes = (vendedor_id: number) => {
                       </div>
                     </div>
                     <div className="bg-white rounded-xl shadow-lg p-6">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
                           <p className="text-sm font-medium text-gray-600">
                             Conversión
@@ -2958,7 +3006,7 @@ const getProgresoMes = (vendedor_id: number) => {
       // Obtener leads filtrados por equipo
       let filteredLeads = teamFilter && teamFilter !== "todos"
         ? getFilteredLeadsByTeam(teamFilter)
-        : getFilteredLeads();
+        : leadsDelTablero();
       
       // APLICAR FILTRO DE FECHA - ESTA ES LA PARTE CLAVE
       if (selectedMonth && selectedYear) {
@@ -2995,22 +3043,20 @@ const getProgresoMes = (vendedor_id: number) => {
             <div className={`${estado.color} text-white rounded-lg p-4 mb-2 relative cursor-pointer hover:opacity-90 transition-opacity`}>
               <div className="text-2xl font-bold">{count}</div>
               <div className="text-xs opacity-75">{percentage}%</div>
-              
-              {ROLES_EXPORTAN.includes(rolActual) && count > 0 && (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    exportarDashboard(key);
-                  }}
-                  disabled={exportando}
-                  className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity bg-white bg-opacity-20 hover:bg-opacity-40 rounded p-1"
-                  title={`Descargar Excel: ${estado.label}`}
-                >
-                  <Download size={12} />
-                </button>
-              )}
             </div>
           </button>
+          {/* Fuera del botón de la tarjeta (un botón no puede ir dentro de otro) */}
+          {ROLES_EXPORTAN.includes(rolActual) && count > 0 && (
+            <button
+              onClick={() => exportarDashboard(key)}
+              disabled={exportando}
+              className="absolute top-2 right-2 text-white opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity bg-white/20 hover:bg-white/40 rounded p-1"
+              title={`Descargar Excel: ${estado.label}`}
+              aria-label={`Descargar Excel: ${estado.label}`}
+            >
+              <Download size={12} />
+            </button>
+          )}
           <div className="text-sm text-gray-600 text-center font-medium">
             {estado.label}
           </div>
@@ -3045,7 +3091,7 @@ const getProgresoMes = (vendedor_id: number) => {
         
         let filteredLeads = teamFilter && teamFilter !== "todos"
           ? getFilteredLeadsByTeam(teamFilter)
-          : getFilteredLeads();
+          : leadsDelTablero();
         
         // Aplicar filtro de fecha
         if (selectedMonth && selectedYear) {
@@ -3157,7 +3203,7 @@ const getProgresoMes = (vendedor_id: number) => {
                           }
                           className={`text-xs font-medium rounded-full px-2 py-1 border-0 text-white ${estados[lead.estado]?.color || "bg-gray-500"}`}
                         >
-                          {Object.entries(estados).map(([key, estado]) => (
+                          {opcionesEstado(lead.estado).map(([key, estado]) => (
                             <option key={key} value={key} className="text-black">
                               {estado.label}
                             </option>
@@ -3393,9 +3439,9 @@ const getProgresoMes = (vendedor_id: number) => {
         {/* Sección Leads */}
 {activeSection === "leads" && (
   <div className="space-y-6">
-    <div className="flex items-center justify-between">
-      <h2 className="text-3xl font-bold text-gray-800">Gestión de Leads</h2>
-      <div className="flex items-center space-x-3">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="text-2xl sm:text-3xl font-bold text-gray-800">Gestión de Leads</h2>
+      <div className="flex flex-wrap items-center gap-2">
         {selectedLeads.size > 0 && (canManageUsers() || currentUser?.role === "supervisor") && (
           <button
             onClick={() => {
@@ -3689,7 +3735,7 @@ const getProgresoMes = (vendedor_id: number) => {
     {(() => {
       const pagination = getPaginatedLeads();
       return (
-        <div className="flex items-center justify-between bg-white rounded-lg shadow px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-lg shadow px-4 py-3">
           <div className="text-sm text-gray-600">
             Mostrando <span className="font-semibold text-gray-900">{pagination.startIndex}</span> a{" "}
             <span className="font-semibold text-gray-900">{pagination.endIndex}</span> de{" "}
@@ -3697,7 +3743,7 @@ const getProgresoMes = (vendedor_id: number) => {
           </div>
           
           {/* Controles de paginación */}
-          <div className="flex items-center space-x-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => setCurrentPage(1)}
               disabled={currentPage === 1}
@@ -3940,7 +3986,7 @@ const getProgresoMes = (vendedor_id: number) => {
                         }
                         className={`text-xs font-medium rounded-full px-2 py-1 border-0 text-white ${estados[lead.estado]?.color || "bg-gray-500"}`}
                       >
-                        {Object.entries(estados).map(([key, estado]) => (
+                        {opcionesEstado(lead.estado).map(([key, estado]) => (
                           <option key={key} value={key} className="text-black">
                             {estado.label}
                           </option>
@@ -4221,7 +4267,7 @@ const getProgresoMes = (vendedor_id: number) => {
 
         {activeSection === "alerts" && (
           <div className="space-y-6">
-            <h2 className="text-3xl font-bold text-gray-800">
+            <h2 className="text-2xl sm:text-3xl font-bold text-gray-800">
               Mis Alertas y Notificaciones
             </h2>
             
@@ -4336,8 +4382,8 @@ const getProgresoMes = (vendedor_id: number) => {
         {activeSection === "team" &&
           ["supervisor", "gerente", "director", "owner"].includes(rolActual) && (
             <div className="space-y-6">
-              <div className="flex items-center justify-between">
-                <h2 className="text-3xl font-bold text-gray-800">Mi Equipo</h2>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-2xl sm:text-3xl font-bold text-gray-800">Mi Equipo</h2>
                 {["owner", "director"].includes(rolActual) && (
                   <select
                     value={selectedTeam}
@@ -4426,29 +4472,7 @@ const getProgresoMes = (vendedor_id: number) => {
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
                   {Object.entries(estados).map(([key, estado]) => {
-  const teamFilter = ["owner", "director"].includes(rolActual)
-    ? selectedTeam
-    : undefined;
-  let filteredLeads = getFilteredLeadsByTeam(teamFilter);
-  
-  // Aplicar filtro de fecha
-  if (selectedMonth && selectedYear) {
-    filteredLeads = filteredLeads.filter((lead) => {
-      const dateToCheck = dateFilterType === "status_change" 
-        ? (lead.last_status_change || lead.fecha || lead.created_at)
-        : (lead.fecha || lead.created_at);
-      
-      if (!dateToCheck) return false;
-      
-      const leadDate = new Date(dateToCheck);
-      const leadMonth = (leadDate.getMonth() + 1).toString().padStart(2, '0');
-      const leadYear = leadDate.getFullYear().toString();
-      
-      return leadMonth === selectedMonth && leadYear === selectedYear;
-    });
-  }
-  
-  const count = filteredLeads.filter((l) => l.estado === key).length;
+  const count = leadsMiEquipoDelPeriodo().filter((l) => l.estado === key).length;
                     return (
                       <button
                         key={key}
@@ -4482,11 +4506,8 @@ const getProgresoMes = (vendedor_id: number) => {
                     </h4>
 
                     {(() => {
-                      const teamFilter = ["owner", "director"].includes(rolActual)
-                        ? selectedTeam
-                        : undefined;
-                      const filteredLeads = getFilteredLeadsByTeam(teamFilter);
-                      const leadsFiltrados = filteredLeads.filter(
+                      // Mismo período que las tarjetas: el número coincide con la lista
+                      const leadsFiltrados = leadsMiEquipoDelPeriodo().filter(
                         (l) => l.estado === selectedEstado
                       );
 
@@ -4572,7 +4593,7 @@ const getProgresoMes = (vendedor_id: number) => {
                                         }
                                         className={`text-xs font-medium rounded-full px-2 py-1 border-0 text-white ${estados[lead.estado]?.color || "bg-gray-500"}`}
                                       >
-                                        {Object.entries(estados).map(([key, estado]) => (
+                                        {opcionesEstado(lead.estado).map(([key, estado]) => (
                                           <option key={key} value={key} className="text-black">
                                             {estado.label}
                                           </option>
@@ -4823,9 +4844,9 @@ const getProgresoMes = (vendedor_id: number) => {
         {/* Sección Asignar Tareas - Para Superiores */}
 {activeSection === "asignar_tareas" && modulo("asignar_tareas") && (["supervisor", "gerente", "director", "owner"].includes(rolActual)) && (
   <div className="space-y-6">
-    <div className="flex items-center justify-between">
+    <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2 className="text-3xl font-bold text-gray-800">📋 Gestión de Tareas del Equipo</h2>
+        <h2 className="text-2xl sm:text-3xl font-bold text-gray-800">📋 Gestión de Tareas del Equipo</h2>
         <p className="text-gray-600 mt-1">
           Tareas que asignaste a tu equipo de vendedores
         </p>
@@ -4854,7 +4875,7 @@ const getProgresoMes = (vendedor_id: number) => {
         return (
           <>
             <div className="bg-white rounded-xl shadow-lg p-6">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-medium text-gray-600">Total Asignadas</p>
                   <p className="text-3xl font-bold text-blue-600">{tareasCreadas.length}</p>
@@ -4866,7 +4887,7 @@ const getProgresoMes = (vendedor_id: number) => {
             </div>
 
             <div className="bg-white rounded-xl shadow-lg p-6">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-medium text-gray-600">Pendientes</p>
                   <p className="text-3xl font-bold text-orange-600">{tareasActivas.length}</p>
@@ -4878,7 +4899,7 @@ const getProgresoMes = (vendedor_id: number) => {
             </div>
 
             <div className="bg-white rounded-xl shadow-lg p-6">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-medium text-gray-600">Completadas</p>
                   <p className="text-3xl font-bold text-green-600">{tareasCompletadas.length}</p>
@@ -4890,7 +4911,7 @@ const getProgresoMes = (vendedor_id: number) => {
             </div>
 
             <div className="bg-white rounded-xl shadow-lg p-6">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-medium text-gray-600">Vencidas</p>
                   <p className="text-3xl font-bold text-red-600">{tareasVencidas.length}</p>
@@ -5065,8 +5086,8 @@ const getProgresoMes = (vendedor_id: number) => {
         {/* Sección Análisis Diario - Owner / Director / Gerente (solo su equipo) */}
   {activeSection === "analytics" && modulo("analytics") && (isOwner() || currentUser?.role === "director" || currentUser?.role === "gerente") && (
   <div className="space-y-6">
-    <div className="flex items-center justify-between">
-      <h2 className="text-3xl font-bold text-gray-800">Reportes</h2>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="text-2xl sm:text-3xl font-bold text-gray-800">Reportes</h2>
     </div>
 
     {/* ===== Leads por Gerencia × Fuente (tabla pivote) ===== */}
@@ -5080,7 +5101,7 @@ const getProgresoMes = (vendedor_id: number) => {
             Cuántos leads entró cada {gerenciaReportNivel === 'gerencia' ? 'gerencia' : 'supervisor'}, desglosado por fuente
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex bg-gray-100 rounded-lg p-1">
             {([
               { v: 'gerencia', label: 'Gerencia' },
@@ -5410,8 +5431,8 @@ const getProgresoMes = (vendedor_id: number) => {
         {/* Sección Usuarios con filtros mejorados */}
         {activeSection === "users" && canManageUsers() && (
           <div className="space-y-6">
-            <div className="flex items-center justify-between">
-              <h2 className="text-3xl font-bold text-gray-800">Gestión de Usuarios</h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-2xl sm:text-3xl font-bold text-gray-800">Gestión de Usuarios</h2>
               {canCreateUsers() && (
                 <button
                   onClick={openCreateUser}
@@ -5441,7 +5462,7 @@ const getProgresoMes = (vendedor_id: number) => {
                 </div>
 
                 {/* Controles de ordenamiento y filtros */}
-                <div className="flex items-center space-x-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <div className="flex items-center space-x-2">
                     <span className="text-sm text-gray-600">Ordenar por:</span>
                     <select
@@ -5632,29 +5653,23 @@ const getProgresoMes = (vendedor_id: number) => {
                                 >
                                   {user.active ? "Activo" : "Inactivo"}
                                 </span>
-                                {user.role === "vendedor" && (
+                                {user.role === "vendedor" && !Number(user.active) && (
                                   <button
                                     onClick={async () => {
                                       try {
-                                        const updated = await apiUpdateUser(user.id, {
-                                          ...user,
-                                          active: user.active ? 0 : 1,
-                                        });
+                                        const updated = await apiUpdateUser(user.id, { ...user, active: 1 });
                                         setUsers((prev) =>
                                           prev.map((u) => (u.id === user.id ? updated : u))
                                         );
+                                        avisar(`${user.name} está activo otra vez y vuelve a recibir leads`, "ok");
                                       } catch (e) {
-                                        console.error("No pude cambiar estado del usuario", e);
+                                        avisar(mensajeDeError(e, "No se pudo activar el usuario. Probá de nuevo."), "error");
                                       }
                                     }}
-                                    className={`px-2 py-1 text-xs rounded ${
-                                      user.active
-                                        ? "bg-red-100 text-red-700 hover:bg-red-200"
-                                        : "bg-green-100 text-green-700 hover:bg-green-200"
-                                    }`}
-                                    title={user.active ? "Desactivar vendedor" : "Activar vendedor"}
+                                    className="px-2 py-1 text-xs rounded bg-green-100 text-green-700 hover:bg-green-200"
+                                    title="Activar vendedor"
                                   >
-                                    {user.active ? "Desactivar" : "Activar"}
+                                    Activar
                                   </button>
                                 )}
                               </div>
@@ -5741,7 +5756,7 @@ const getProgresoMes = (vendedor_id: number) => {
 )}
     {/* Configuración del CRM (rubro, etapas, campos, marca...) */}
 {activeSection === "configuracion" && (isOwner() || currentUser?.role === "director") && (
-  <Configuracion />
+  <Configuracion onMarcaCambiada={recargarTenant} />
 )}
     {/* Agente IA */}
 {activeSection === "agente" && modulo("agente_ia") && (isOwner() || ["director", "gerente"].includes(rolActual)) && (
@@ -5758,9 +5773,9 @@ const getProgresoMes = (vendedor_id: number) => {
 {/* Sección Gestión de Metas */}
 {activeSection === "metas" && modulo("metas") && (["supervisor", "gerente", "director", "owner"].includes(rolActual)) && (
   <div className="space-y-6">
-    <div className="flex items-center justify-between">
-      <h2 className="text-3xl font-bold text-gray-800">🎯 Gestión de Metas</h2>
-      <div className="flex items-center space-x-3">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="text-2xl sm:text-3xl font-bold text-gray-800">🎯 Gestión de Metas</h2>
+      <div className="flex flex-wrap items-center gap-2">
         {/* Selector de equipo para owner/director */}
         {["owner", "director"].includes(rolActual) && (
           <select
@@ -5805,7 +5820,7 @@ const getProgresoMes = (vendedor_id: number) => {
       </h3>
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         {(() => {
-          const mesActual = new Date().toISOString().slice(0, 7);
+          const mesActual = mesLocal();
           
           // Filtrar metas según el equipo seleccionado
           let metasDelMes = metas.filter(m => m.mes === mesActual);
@@ -5864,7 +5879,7 @@ const getProgresoMes = (vendedor_id: number) => {
 
     {/* Metas organizadas por Gerencia */}
     {(() => {
-      const mesActual = new Date().toISOString().slice(0, 7);
+      const mesActual = mesLocal();
       
       // Determinar qué gerentes mostrar
       let gerentesAMostrar: Usuario[] = [];
@@ -5908,7 +5923,7 @@ const getProgresoMes = (vendedor_id: number) => {
         return (
           <div className="bg-white rounded-xl shadow-lg overflow-hidden">
             <div className="bg-gradient-to-r from-purple-600 to-pink-600 text-white p-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center space-x-3">
                   <div className="w-12 h-12 bg-white bg-opacity-20 rounded-full flex items-center justify-center">
                     <span className="text-xl font-bold">
@@ -5991,19 +6006,16 @@ const getProgresoMes = (vendedor_id: number) => {
                           </span>
                         </td>
                         <td className="text-right py-3">
-                          {currentUser?.role === "owner" ? (
-                            <button
-                              onClick={() => {
-                                setEditingMeta(meta || { id: 0, vendedor_id: vendedor.id, mes: mesActual, meta_ventas: 0, meta_leads: 0 });
-                                setShowMetasModal(true);
-                              }}
-                              className="text-purple-600 hover:text-purple-800 text-sm"
-                            >
-                              {meta ? 'Editar' : 'Asignar'}
-                            </button>
-                          ) : (
-                            <span className="text-gray-400 text-sm">-</span>
-                          )}
+                          {/* El supervisor carga las metas de su equipo (el backend valida que sea de su equipo) */}
+                          <button
+                            onClick={() => {
+                              setEditingMeta(meta || { id: 0, vendedor_id: vendedor.id, mes: mesActual, meta_ventas: 0, meta_leads: 0 });
+                              setShowMetasModal(true);
+                            }}
+                            className="text-purple-600 hover:text-purple-800 text-sm"
+                          >
+                            {meta ? 'Editar' : 'Asignar'}
+                          </button>
                         </td>
                       </tr>
                     );
@@ -6053,7 +6065,7 @@ const getProgresoMes = (vendedor_id: number) => {
           <div key={gerente.id} className="bg-white rounded-xl shadow-lg overflow-hidden mb-6">
             {/* Header del equipo */}
             <div className="bg-gradient-to-r from-blue-600 to-purple-600 text-white p-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center space-x-3">
                   <div className="w-12 h-12 bg-white bg-opacity-20 rounded-full flex items-center justify-center">
                     <span className="text-xl font-bold">
@@ -6537,7 +6549,7 @@ const getProgresoMes = (vendedor_id: number) => {
           for (let i = 1; i <= 3; i++) {
             const fecha = new Date();
             fecha.setMonth(fecha.getMonth() - i);
-            mesesAnteriores.push(fecha.toISOString().slice(0, 7));
+            mesesAnteriores.push(mesLocal(fecha));
           }
           
           return mesesAnteriores.map(mes => {
@@ -6555,18 +6567,7 @@ const getProgresoMes = (vendedor_id: number) => {
             if (metasDelMes.length === 0) return null;
             
             const vendedoresQueCumplieron = metasDelMes.filter(meta => {
-              const [year, month] = mes.split('-');
-              const leadsDelMes = leads.filter((lead) => {
-                if (lead.vendedor !== meta.vendedor_id) return false;
-                const dateToCheck = lead.last_status_change || lead.fecha || lead.created_at;
-                if (!dateToCheck) return false;
-                const leadDate = new Date(dateToCheck);
-                const leadMonth = (leadDate.getMonth() + 1).toString().padStart(2, '0');
-                const leadYear = leadDate.getFullYear().toString();
-                return leadMonth === month && leadYear === year;
-              });
-              const ventasDelMes = leadsDelMes.filter(l => esGanada(l.estado)).length;
-              return ventasDelMes >= meta.meta_ventas;
+              return getProgresoMes(meta.vendedor_id, mes).ventas >= meta.meta_ventas;
             }).length;
             
             const porcentajeCumplimiento = metasDelMes.length > 0
@@ -6808,7 +6809,7 @@ const getProgresoMes = (vendedor_id: number) => {
                           : "border-gray-200 hover:bg-gray-50"
                       }`}
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex items-center space-x-3">
                           <div className="w-10 h-10 bg-gray-400 rounded-full flex items-center justify-center">
                             <span className="text-white font-medium text-sm">--</span>
@@ -6849,7 +6850,7 @@ const getProgresoMes = (vendedor_id: number) => {
                               : "border-gray-200 hover:bg-gray-50"
                           }`}
                         >
-                          <div className="flex items-center justify-between">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
                             <div className="flex items-center space-x-3">
                               <div className="w-10 h-10 bg-blue-500 rounded-full flex items-center justify-center">
                                 <span className="text-white font-medium text-sm">
@@ -7003,7 +7004,7 @@ const getProgresoMes = (vendedor_id: number) => {
                   : "border-gray-200 hover:bg-gray-50"
               }`}
             >
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center space-x-3">
                   <div className="w-10 h-10 bg-gray-400 rounded-full flex items-center justify-center">
                     <span className="text-white font-medium text-sm">--</span>
@@ -7044,7 +7045,7 @@ const getProgresoMes = (vendedor_id: number) => {
                       : "border-gray-200 hover:bg-gray-50"
                   }`}
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center space-x-3">
                       <div className="w-10 h-10 bg-blue-500 rounded-full flex items-center justify-center">
                         <span className="text-white font-medium text-sm">
@@ -7231,7 +7232,7 @@ const getProgresoMes = (vendedor_id: number) => {
                   <div className="space-y-3">
                     {historialData.map((entry, index) => (
                       <div key={index} className={`border-l-4 ${entry.action === 'creacion' ? 'border-green-500' : 'border-blue-500'} pl-4 py-2`}>
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
                           <span className={`px-2 py-1 rounded-full text-xs font-medium text-white ${entry.action === 'creacion' ? 'bg-green-500' : entry.field_name === 'Estado' ? (estados[entry.new_value ?? '']?.color || 'bg-blue-500') : 'bg-blue-500'}`}>
                             {entry.action === 'creacion' ? '\u2728 Lead Creado' : entry.field_name || 'Cambio'}
                           </span>
@@ -7472,7 +7473,7 @@ const getProgresoMes = (vendedor_id: number) => {
 
               <div className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label htmlFor="u-name" className="block text-sm font-medium text-gray-700 mb-1">
                     Nombre *
                   </label>
                   <input
@@ -7483,7 +7484,7 @@ const getProgresoMes = (vendedor_id: number) => {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label htmlFor="u-email" className="block text-sm font-medium text-gray-700 mb-1">
                     Email *
                   </label>
                   <input
@@ -7494,7 +7495,7 @@ const getProgresoMes = (vendedor_id: number) => {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label htmlFor="u-pass" className="block text-sm font-medium text-gray-700 mb-1">
                     Contraseña {editingUser ? "(dejar vacío para mantener actual)" : "(opcional)"}
                   </label>
                   <input
@@ -7540,10 +7541,11 @@ const getProgresoMes = (vendedor_id: number) => {
                   )}
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label htmlFor="u-role" className="block text-sm font-medium text-gray-700 mb-1">
                     Rol
                   </label>
                   <select
+                    id="u-role"
                     value={modalRole}
                     disabled={editingUser?.id === currentUser?.id}
                     onChange={(e) => {
@@ -7563,11 +7565,12 @@ const getProgresoMes = (vendedor_id: number) => {
                 </div>
                 {modalRole !== "owner" && (
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                    <label htmlFor="u-reports" className="block text-sm font-medium text-gray-700 mb-1">
                       Reporta a *
                     </label>
                     <select
-                      value={modalReportsTo || ""}
+                      id="u-reports"
+                      value={jefeDelModal() ?? ""}
                       onChange={(e) =>
                         setModalReportsTo(
                           e.target.value ? parseInt(e.target.value, 10) : null
@@ -8070,7 +8073,7 @@ const getProgresoMes = (vendedor_id: number) => {
               const fechaHora = new Date(`${recordatorio.fecha}T${recordatorio.hora}`);
               const ahora = new Date();
               const esPasado = fechaHora < ahora;
-              const esHoy = recordatorio.fecha === ahora.toISOString().split('T')[0];
+              const esHoy = recordatorio.fecha === diaLocal(ahora);
               
               return (
                 <div
@@ -8181,7 +8184,7 @@ const getProgresoMes = (vendedor_id: number) => {
           <input
             type="date"
             id="recordatorio-fecha"
-            min={new Date().toISOString().split('T')[0]}
+            min={diaLocal()}
             className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
           />
         </div>
@@ -8823,7 +8826,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
           <input
             type="month"
             id="meta-mes"
-            defaultValue={editingMeta?.mes || new Date().toISOString().slice(0, 7)}
+            defaultValue={editingMeta?.mes || mesLocal()}
             disabled={editingMeta && editingMeta.id ? true : false}
             className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500"
           />
@@ -8913,7 +8916,6 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
       setEditingMeta(null);
       avisar('Meta guardada exitosamente');
     } catch (error) {
-      console.error('Error guardando meta:', error);
       avisar(mensajeDeError(error, 'Error al guardar la meta'));
     }
   }}
@@ -9006,7 +9008,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
                         : "border-gray-200 hover:bg-gray-50"
                     }`}
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center space-x-3">
                         <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-purple-500 rounded-full flex items-center justify-center">
                           <span className="text-white font-bold text-sm">
@@ -9085,8 +9087,8 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
             <input
               type="date"
               id="tarea-fecha"
-              min={new Date().toISOString().split('T')[0]}
-              defaultValue={new Date().toISOString().split('T')[0]}
+              min={diaLocal()}
+              defaultValue={diaLocal()}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
             />
           </div>
@@ -9271,7 +9273,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
                   }}
                   className="border-2 border-gray-200 rounded-lg p-4 hover:border-blue-500 hover:bg-blue-50 cursor-pointer transition-all"
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex-1">
                       <div className="flex items-center space-x-3">
                         <div className="flex-shrink-0">

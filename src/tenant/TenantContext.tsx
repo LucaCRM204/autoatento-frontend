@@ -78,9 +78,11 @@ type Estado =
 
 export function TenantProvider({ children }: { children: ReactNode }) {
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' });
+  // Se incrementa para volver a leer el tenant (ej. después de cambiar la marca en Configuración)
+  const [recarga, setRecarga] = useState(0);
 
   useEffect(() => {
-    capturarImpersonacion();
+    if (recarga === 0) capturarImpersonacion();
     const params: Record<string, string> = {};
     const desdePath = slugDePath();
     if (desdePath) {
@@ -131,7 +133,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
           setEstado({ tipo: 'error', detalle: 'No pudimos conectar con el servidor. Probá de nuevo en unos minutos.' });
         }
       });
-  }, []);
+  }, [recarga]);
 
   // 402 en cualquier request o aviso del socket -> pantalla de cuenta suspendida
   useEffect(() => {
@@ -150,6 +152,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       tenant: t,
       modulo: (m) => !!t.modulos?.[m],
       nombreMarca: t.branding?.nombre || t.nombre || 'PymeAtenta',
+      recargar: () => setRecarga((n) => n + 1),
     };
   }, [estado]);
 

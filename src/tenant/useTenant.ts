@@ -7,6 +7,8 @@ export interface TenantContextValue {
   modulo: (m: Modulo) => boolean;
   /** Nombre visible (branding), con fallback a PymeAtenta. */
   nombreMarca: string;
+  /** Vuelve a leer el tenant del servidor (nombre, logo, color, módulos). */
+  recargar: () => void;
 }
 
 export const Ctx = createContext<TenantContextValue | null>(null);
