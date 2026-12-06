@@ -9,7 +9,7 @@ import { Button, Card, Field, Input, Textarea, Aviso } from './ui';
 import { toast, usd, plata } from './formato';
 import { ir } from './nav';
 
-export interface Plan { plan: string; nombre: string; precio_mensual: number; ia_respuestas_mes: number }
+export interface Plan { plan: string; nombre: string; precio_mensual: number; ia_respuestas_mes: number; usuarios_incluidos?: number | null; precio_usuario_extra?: number }
 export interface Paquete { respuestas: number; precio: number }
 interface Ajustes { ia_tope_global_usd: number | null; ia_mensaje_derivacion: string; ia_paquetes: Paquete[]; moneda: string; cotizacion_usd: number | null }
 interface Totales { respuestas: number; costo_usd: number; costo_por_respuesta_usd: number | null; paga: number; costo_en_moneda: number | null; margen: number | null }
@@ -98,7 +98,7 @@ function Planes({ planes, moneda, onGuardado }: { planes: Plan[]; moneda: string
 }
 
 function PlanForm({ p, moneda, onGuardado }: { p: Plan; moneda: string; onGuardado: () => void }) {
-  const [f, setF] = useState({ nombre: p.nombre, precio: String(p.precio_mensual), cupo: String(p.ia_respuestas_mes) });
+  const [f, setF] = useState({ nombre: p.nombre, precio: String(p.precio_mensual), cupo: String(p.ia_respuestas_mes), incluidos: p.usuarios_incluidos == null ? '' : String(p.usuarios_incluidos), extra: String(p.precio_usuario_extra || 0) });
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
   const guardar = async () => {
@@ -108,9 +108,13 @@ function PlanForm({ p, moneda, onGuardado }: { p: Plan; moneda: string; onGuarda
     if (!f.nombre.trim()) return setError('Poné un nombre');
     if (!Number.isFinite(precio) || precio < 0) return setError('El precio tiene que ser un número positivo');
     if (!Number.isInteger(cupo) || cupo < 0) return setError('El cupo tiene que ser un número entero');
+    const incluidos = f.incluidos.trim() === '' ? null : Number(f.incluidos);
+    if (incluidos !== null && (!Number.isInteger(incluidos) || incluidos < 0)) return setError('Usuarios incluidos: un número entero (vacío = sin límite)');
+    const extra = Number(f.extra || 0);
+    if (!Number.isFinite(extra) || extra < 0) return setError('El precio por usuario extra tiene que ser un número positivo');
     setGuardando(true);
     try {
-      await sa.put(`/ia/planes/${p.plan}`, { nombre: f.nombre.trim(), precio_mensual: precio, ia_respuestas_mes: cupo });
+      await sa.put(`/ia/planes/${p.plan}`, { nombre: f.nombre.trim(), precio_mensual: precio, ia_respuestas_mes: cupo, usuarios_incluidos: incluidos, precio_usuario_extra: extra });
       toast(`Plan ${f.nombre} guardado`);
       onGuardado();
     } catch (e) {
@@ -125,6 +129,8 @@ function PlanForm({ p, moneda, onGuardado }: { p: Plan; moneda: string; onGuarda
       <Field label="Nombre"><Input value={f.nombre} maxLength={60} onChange={(e) => setF({ ...f, nombre: e.target.value })} /></Field>
       <Field label={`Precio mensual (${moneda})`}><Input type="number" min="0" step="any" inputMode="decimal" value={f.precio} onChange={(e) => setF({ ...f, precio: e.target.value })} /></Field>
       <Field label="Respuestas de IA por mes"><Input type="number" min="0" step="1" inputMode="numeric" value={f.cupo} onChange={(e) => setF({ ...f, cupo: e.target.value })} /></Field>
+      <Field label="Usuarios del CRM incluidos" ayuda="Vacío = sin límite"><Input type="number" min="0" step="1" inputMode="numeric" value={f.incluidos} onChange={(e) => setF({ ...f, incluidos: e.target.value })} /></Field>
+      <Field label={`Precio por usuario extra (${moneda}/mes)`}><Input type="number" min="0" step="any" inputMode="decimal" value={f.extra} onChange={(e) => setF({ ...f, extra: e.target.value })} /></Field>
       {error && <Aviso tipo="error">{error}</Aviso>}
       <Button variante="secundario" className="w-full" onClick={guardar} disabled={guardando}>{guardando ? 'Guardando…' : 'Guardar plan'}</Button>
     </div>

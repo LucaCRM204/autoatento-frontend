@@ -15,8 +15,9 @@ import { api } from '../api';
 import { aplicarCrm, colorFuerte, colorSuave, type CrmConfig, type TipoCampo, type TipoEtapa } from '../tenant/crm';
 import { urlRecurso } from '../tenant/store';
 import IaDelNegocio from './IaDelNegocio';
+import EntrenamientoBot from './EntrenamientoBot';
 
-type Seccion = 'marca' | 'etapas' | 'campos' | 'etiquetas' | 'fuentes' | 'plantillas' | 'ia' | 'textos';
+type Seccion = 'marca' | 'etapas' | 'campos' | 'etiquetas' | 'fuentes' | 'plantillas' | 'bot' | 'ia' | 'textos';
 
 interface Vista {
   rubro: string;
@@ -38,6 +39,7 @@ const SECCIONES: { key: Seccion; label: string }[] = [
   { key: 'etiquetas', label: 'Etiquetas' },
   { key: 'fuentes', label: 'Fuentes' },
   { key: 'plantillas', label: 'Plantillas' },
+  { key: 'bot', label: 'Entrenamiento del bot' },
   { key: 'ia', label: 'IA' },
   { key: 'textos', label: 'Textos' },
 ];
@@ -81,7 +83,7 @@ function mover<T>(arr: T[], i: number, d: -1 | 1): T[] {
 export default function Configuracion({ onMarcaCambiada }: { onMarcaCambiada?: () => void }) {
   const [vista, setVista] = useState<Vista | null>(null);
   const [error, setError] = useState('');
-  const [seccion, setSeccion] = useState<Seccion>('marca');
+  const [seccion, setSeccion] = useState<Seccion>(() => (window.location.hash === '#entrenamiento-bot' ? 'bot' : 'marca'));
 
   const cargar = async () => {
     try {
@@ -119,8 +121,8 @@ export default function Configuracion({ onMarcaCambiada }: { onMarcaCambiada?: (
       {vista.ia && seccion !== 'ia' && <ResumenIa ia={vista.ia} onVer={() => setSeccion('ia')} />}
 
       <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-2">
-        {SECCIONES.filter((s) => s.key !== 'ia' || vista.ia).map((s) => {
-          const tocada = s.key === 'ia' ? false
+        {SECCIONES.filter((s) => (s.key !== 'ia' && s.key !== 'bot') || vista.ia).map((s) => {
+          const tocada = s.key === 'ia' || s.key === 'bot' ? false
             : s.key === 'textos' ? personalizado.includes('vocabulario') || personalizado.includes('roles')
             : personalizado.includes(s.key);
           return (
@@ -139,6 +141,7 @@ export default function Configuracion({ onMarcaCambiada }: { onMarcaCambiada?: (
         {seccion === 'etiquetas' && <Etiquetas vista={vista} guardar={guardarCrm} />}
         {seccion === 'fuentes' && <Fuentes vista={vista} guardar={guardarCrm} />}
         {seccion === 'plantillas' && <Plantillas vista={vista} guardar={guardarCrm} />}
+        {seccion === 'bot' && vista.ia && <EntrenamientoBot />}
         {seccion === 'ia' && vista.ia && <IaDelNegocio />}
         {seccion === 'textos' && <Textos vista={vista} guardar={guardarCrm} />}
       </div>

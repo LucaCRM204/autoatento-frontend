@@ -7,7 +7,7 @@
  * vendedor; si el bot estaba atendiendo, al escribir el vendedor toma la charla.
  */
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Send, Bot, User, RefreshCw, CheckCheck, MessageCircle, Paperclip, FileText } from 'lucide-react';
+import { Send, Bot, User, Ban, RefreshCw, CheckCheck, MessageCircle, Paperclip, FileText } from 'lucide-react';
 import { api } from '../api';
 import { avisar, mensajeDeError } from '../ui/avisos';
 
@@ -31,6 +31,12 @@ type Conversation = {
   step: string | null;
   origen: string | null;
   vendorTakeover: boolean;
+  pausaMotivo?: string | null;
+  baja?: boolean;
+};
+
+const MOTIVO_PAUSA: Record<string, string> = {
+  vendedor: 'respondió un vendedor', derivado: 'derivado a una persona', manual: 'lo pausó alguien del equipo',
 };
 
 const NOMBRE_ADJUNTO: Record<string, string> = {
@@ -213,14 +219,16 @@ export default function ChatWhatsApp({ leadId, grande = false, onEnviado, inicia
       {conversation && (
         <div className="bg-gray-100 px-4 py-2 flex flex-wrap items-center justify-between gap-2 border-b">
           <span className="text-xs text-gray-600 flex items-center gap-1">
-            {conversation.vendorTakeover
-              ? <><User size={12} className="text-green-600" /> Vendedor en control</>
-              : <><Bot size={12} className="text-blue-500" /> Bot atendiendo</>}
+            {conversation.baja
+              ? <><Ban size={12} className="text-red-600" /> Pidió que no le escriban más (baja)</>
+              : conversation.vendorTakeover
+                ? <><User size={12} className="text-green-600" /> Bot en pausa{MOTIVO_PAUSA[conversation.pausaMotivo || ''] ? ` · ${MOTIVO_PAUSA[conversation.pausaMotivo || '']}` : ''}</>
+                : <><Bot size={12} className="text-blue-500" /> Bot atendiendo</>}
           </span>
-          {!conversation.vendorTakeover ? (
-            <button onClick={() => takeover(true)} className="text-xs bg-green-600 text-white px-3 py-1 rounded-full hover:bg-green-700">Tomar chat</button>
+          {conversation.baja ? null : !conversation.vendorTakeover ? (
+            <button onClick={() => takeover(true)} className="text-xs bg-green-600 text-white px-3 py-1 rounded-full hover:bg-green-700">Pausar bot y atender yo</button>
           ) : (
-            <button onClick={() => takeover(false)} className="text-xs bg-blue-100 text-blue-700 px-3 py-1 rounded-full hover:bg-blue-200">🤖 Devolver al bot</button>
+            <button onClick={() => takeover(false)} className="text-xs bg-blue-100 text-blue-700 px-3 py-1 rounded-full hover:bg-blue-200">🤖 Volver a activar bot</button>
           )}
         </div>
       )}
@@ -235,7 +243,7 @@ export default function ChatWhatsApp({ leadId, grande = false, onEnviado, inicia
           <div className="flex flex-col items-center justify-center py-12 text-gray-600 text-center px-6">
             <MessageCircle size={48} className="mb-3 opacity-30" />
             <p className="text-sm font-medium">Todavía no hay mensajes con este cliente</p>
-            <p className="text-xs mt-1">Si le escribís acá, sale desde el WhatsApp del vendedor asignado.</p>
+            <p className="text-xs mt-1">Cuando el cliente escriba al WhatsApp del negocio, la charla aparece acá. Para cuidar el número, el primer mensaje lo manda el cliente.</p>
           </div>
         ) : messages.map((m) => <BurbujaMensaje key={m.id} msg={m} grande={grande} />)}
       </div>

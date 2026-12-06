@@ -7,12 +7,14 @@ import { ir } from './nav';
 import ListaAuditoria from './ListaAuditoria';
 import TenantIA from './TenantIA';
 import ConectarMeta from './ConectarMeta';
+import ConectarWhatsApp from './ConectarWhatsApp';
+import { PLANES_VENTA } from './AltaTenant';
 import { API_BASE } from '../tenant/store';
 import { mostrarLinkCopiable, AYUDA_INVITACION } from '../components/mostrarLink';
 
 const TABS = [
   ['resumen', 'Resumen'], ['general', 'General'], ['branding', 'Branding'], ['modulos', 'Módulos'], ['ia', 'IA'],
-  ['config', 'Configuración'], ['meta', 'Meta'], ['secretos', 'Secretos'], ['base', 'Base y migraciones'], ['uso', 'Uso'], ['auditoria', 'Auditoría'],
+  ['config', 'Configuración'], ['whatsapp', 'WhatsApp'], ['meta', 'Meta'], ['secretos', 'Secretos'], ['base', 'Base y migraciones'], ['uso', 'Uso'], ['auditoria', 'Auditoría'],
 ] as const;
 
 export default function TenantDetalle({ id, tab = 'resumen' }: { id: number; tab?: string }) {
@@ -70,6 +72,7 @@ export default function TenantDetalle({ id, tab = 'resumen' }: { id: number; tab
       {activo === 'modulos' && <Modulos t={t} guardar={guardar} />}
       {activo === 'ia' && <TenantIA t={t} />}
       {activo === 'config' && <Config t={t} guardar={guardar} />}
+      {activo === 'whatsapp' && <ConectarWhatsApp t={t} onCambio={setT} />}
       {activo === 'meta' && <ConectarMeta t={t} onCambio={setT} />}
       {activo === 'secretos' && <Secretos t={t} guardar={guardar} />}
       {activo === 'base' && <Base t={t} guardar={guardar} />}
@@ -224,7 +227,7 @@ function General({ t, guardar }: Props) {
     <Card titulo="General">
       <div className="grid gap-4 sm:grid-cols-2 max-w-3xl">
         <Field label="Nombre (interno)"><Input value={nombre} onChange={(e) => setNombre(e.target.value)} /></Field>
-        <Field label="Plan"><Select value={plan} onChange={(e) => setPlan(e.target.value)}><option value="esencial">Esencial</option><option value="pro">Pro</option><option value="arm">ARM</option></Select></Field>
+        <Field label="Plan"><Select value={plan} onChange={(e) => setPlan(e.target.value)}>{PLANES_VENTA.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
         <Field label="Rubro" ayuda="Cambiarlo cambia la plantilla base; lo que el cliente personalizó en Configuración se mantiene.">
           <Select value={rubro} onChange={(e) => setRubro(e.target.value)}>
             {(cfg?.rubros || [{ key: rubro, nombre: rubro }]).map((r) => <option key={r.key} value={r.key}>{r.nombre}</option>)}

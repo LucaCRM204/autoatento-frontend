@@ -14,12 +14,18 @@ const ZONAS = [
   'America/Montevideo', 'America/Santiago', 'America/Asuncion', 'America/Sao_Paulo', 'America/Mexico_City',
 ];
 
+/** Planes de la landing (precios editables en IA → Planes). Los viejos quedan para tenants existentes. */
+export const PLANES_VENTA = [
+  ['bot', 'Bot · $120.000/mes'], ['crm', 'CRM · $160.000/mes'], ['pack', 'Pack (Bot + CRM) · $220.000/mes'],
+  ['esencial', 'Esencial (anterior)'], ['pro', 'Pro (anterior)'], ['arm', 'A medida'],
+] as const;
+
 export default function AltaTenant({ onCreado }: { onCreado: (id: number) => void }) {
   const [modo, setModo] = useState<'nuevo' | 'existente'>('nuevo');
   const [nombre, setNombre] = useState('');
   const [slug, setSlug] = useState('');
   const [slugTocado, setSlugTocado] = useState(false);
-  const [plan, setPlan] = useState('esencial');
+  const [plan, setPlan] = useState('pack');
   const [rubro, setRubro] = useState('');
   const [dominios, setDominios] = useState('');
   const [color, setColor] = useState('#ff4f00');
@@ -45,6 +51,13 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
     setRubro(r);
     const sugeridos = cfg?.modulos_por_rubro?.[r];
     if (sugeridos) setModulos((m) => ({ ...m, ...sugeridos }));
+  };
+
+  /** El plan prende o apaga el bot (CRM solo no lleva bot de WhatsApp). */
+  const elegirPlan = (p: string) => {
+    setPlan(p);
+    if (p === 'crm') setModulos((m) => ({ ...m, whatsapp_bot: false }));
+    if (p === 'bot' || p === 'pack') setModulos((m) => ({ ...m, whatsapp_bot: true, chat_whatsapp: true }));
   };
 
   const enviar = async (e: FormEvent) => {
@@ -139,8 +152,8 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
             </Field>
           </div>
           <Field label="Plan">
-            <Select value={plan} onChange={(e) => setPlan(e.target.value)}>
-              <option value="esencial">Esencial</option><option value="pro">Pro</option><option value="arm">ARM</option>
+            <Select value={plan} onChange={(e) => elegirPlan(e.target.value)}>
+              {PLANES_VENTA.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </Select>
           </Field>
           <Field label="Zona horaria">

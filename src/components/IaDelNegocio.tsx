@@ -18,13 +18,6 @@ const fmt = (n: number) => n.toLocaleString('es-AR');
 const plata = (n: number, moneda: string) => `${moneda === 'ARS' ? '$' : `${moneda} `}${fmt(n)}`;
 const errorDe = (e: unknown, def: string) => (e as { response?: { data?: { error?: string } } })?.response?.data?.error || def;
 
-const CAMPOS: { key: 'horarios' | 'precios' | 'productos' | 'otros'; label: string; ayuda: string; filas: number }[] = [
-  { key: 'horarios', label: 'Horarios de atención', ayuda: 'Ej.: Lunes a viernes de 9 a 18, sábados de 9 a 13.', filas: 3 },
-  { key: 'precios', label: 'Precios', ayuda: 'Lo que el bot puede informar. Si no querés que dé precios, dejalo vacío.', filas: 5 },
-  { key: 'productos', label: 'Productos y servicios', ayuda: 'Qué vendés o qué servicios das, con lo que haga falta para responder bien.', filas: 5 },
-  { key: 'otros', label: 'Otros datos', ayuda: 'Dirección, formas de pago, envíos, promociones vigentes, etc.', filas: 4 },
-];
-const MAX = 4000;
 
 export default function IaDelNegocio() {
   const [ia, setIa] = useState<EstadoIa | null>(null);
@@ -37,7 +30,7 @@ export default function IaDelNegocio() {
       {error && <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg p-3 text-sm">{error}</div>}
       {!ia && !error && <p className="text-sm text-gray-500">Cargando…</p>}
       {ia && <Respuestas ia={ia} onPedido={cargar} />}
-      <InfoNegocio />
+      <p className="text-sm text-gray-600">Lo que el bot sabe de tu negocio (qué vendés, precios, horarios, preguntas frecuentes, tono) se carga en <b>Configuración → Entrenamiento del bot</b>.</p>
       <p className="text-xs text-gray-500">
         Prender o apagar la IA, el modelo, el cupo mensual y las instrucciones base del bot y del agente los configura PymeAtenta.
         Si necesitás cambiar algo de eso, escribinos.
@@ -132,56 +125,5 @@ function PedirMas({ ia, onCancelar, onListo }: { ia: EstadoIa; onCancelar: () =>
         <button disabled={enviando} onClick={onCancelar} className="px-4 py-2 rounded-lg border border-gray-300 text-sm text-gray-700 hover:bg-gray-50">Cancelar</button>
       </div>
     </div>
-  );
-}
-
-function InfoNegocio() {
-  const [info, setInfo] = useState<Record<string, string> | null>(null);
-  const [guardado, setGuardado] = useState<Record<string, string>>({});
-  const [estado, setEstado] = useState<{ tipo: 'ok' | 'error'; msg: string } | null>(null);
-  const [ocupado, setOcupado] = useState(false);
-  useEffect(() => {
-    api.get('/ia/negocio')
-      .then((r) => { setInfo(r.data.info || {}); setGuardado(r.data.info || {}); })
-      .catch((e) => setEstado({ tipo: 'error', msg: errorDe(e, 'No se pudo cargar la información del negocio') }));
-  }, []);
-  if (!info) return estado ? <p className="text-sm text-red-600">{estado.msg}</p> : null;
-  const cambiado = CAMPOS.some((c) => (info[c.key] || '') !== (guardado[c.key] || ''));
-  const guardar = async () => {
-    setOcupado(true);
-    setEstado(null);
-    try {
-      const { data } = await api.put('/ia/negocio', Object.fromEntries(CAMPOS.map((c) => [c.key, info[c.key] || ''])));
-      setInfo(data.info);
-      setGuardado(data.info);
-      setEstado({ tipo: 'ok', msg: 'Guardado. El bot y el agente ya usan esta información.' });
-    } catch (e) {
-      setEstado({ tipo: 'error', msg: errorDe(e, 'No se pudo guardar') });
-    } finally {
-      setOcupado(false);
-    }
-  };
-  return (
-    <section className="space-y-4">
-      <div>
-        <h3 className="text-sm font-semibold text-gray-800">Información del negocio</h3>
-        <p className="text-xs text-gray-500 mt-1">El bot de WhatsApp y el agente la usan para responder. Escribila como se la explicarías a alguien nuevo del equipo.</p>
-      </div>
-      {CAMPOS.map((c) => (
-        <div key={c.key}>
-          <label htmlFor={`negocio-${c.key}`} className="block text-sm font-medium text-gray-700 mb-1">{c.label}</label>
-          <textarea id={`negocio-${c.key}`} className={input} rows={c.filas} maxLength={MAX} placeholder={c.ayuda}
-            value={info[c.key] || ''} onChange={(e) => setInfo({ ...info, [c.key]: e.target.value })} />
-          <p className="text-xs text-gray-400 text-right">{(info[c.key] || '').length} / {MAX}</p>
-        </div>
-      ))}
-      <div className="flex flex-wrap items-center gap-3">
-        <button disabled={ocupado || !cambiado} onClick={guardar} className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-50">
-          {ocupado ? 'Guardando…' : 'Guardar'}
-        </button>
-        {!cambiado && !estado && <span className="text-xs text-gray-500">Sin cambios</span>}
-        {estado && <span className={`text-sm ${estado.tipo === 'ok' ? 'text-green-700' : 'text-red-600'}`}>{estado.msg}</span>}
-      </div>
-    </section>
   );
 }

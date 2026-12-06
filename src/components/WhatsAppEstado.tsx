@@ -5,18 +5,20 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 
-type Resumen = 'conectado' | 'desconectado' | 'sin_respuesta' | 'sin_configurar';
+type Resumen = 'conectado' | 'desconectado' | 'esperando_qr' | 'sin_respuesta' | 'sin_configurar';
 interface Estado {
   resumen: Resumen;
   conectadas: number;
   total: number;
   falta_key?: boolean;
+  bot?: string;
   sesiones?: { nombre: string; telefono: string | null; estado: string; bot_activo: boolean }[];
 }
 
 const TEXTO: Record<Resumen, { label: string; punto: string; texto: string }> = {
   conectado: { label: 'WhatsApp conectado', punto: 'bg-green-500', texto: 'text-green-700' },
   desconectado: { label: 'WhatsApp desconectado', punto: 'bg-amber-500', texto: 'text-amber-700' },
+  esperando_qr: { label: 'WhatsApp: falta escanear el QR', punto: 'bg-amber-500', texto: 'text-amber-700' },
   sin_respuesta: { label: 'WhatsApp sin respuesta', punto: 'bg-red-500', texto: 'text-red-600' },
   sin_configurar: { label: 'WhatsApp sin configurar', punto: 'bg-gray-400', texto: 'text-gray-500' },
 };
@@ -49,11 +51,14 @@ export default function WhatsAppEstado({ onAbrir }: { onAbrir?: () => void }) {
             : e.sesiones.length === 0 && <div className="text-gray-500">Todavía no hay números vinculados.</div>}
           {e.sesiones.map((s, i) => (
             <div key={i} className="flex items-center gap-2 text-gray-600">
-              <span className={`w-1.5 h-1.5 rounded-full ${s.estado === 'connected' ? 'bg-green-500' : 'bg-gray-400'}`} />
+              <span className={`w-1.5 h-1.5 rounded-full ${s.estado === 'connected' || s.estado === 'conectado' ? 'bg-green-500' : 'bg-gray-400'}`} />
               <span className="truncate">{s.nombre}{s.telefono ? ` · ${s.telefono}` : ''}</span>
             </div>
           ))}
           {e.falta_key && <div className="text-amber-700">Falta la clave del bot: avisale a PymeAtenta.</div>}
+          {e.bot === 'pymeatenta' && (e.resumen === 'desconectado' || e.resumen === 'esperando_qr') && (
+            <div className="text-amber-700">El bot no está respondiendo los WhatsApp. Escribile a PymeAtenta para volver a vincular el número (se escanea un QR).</div>
+          )}
           {onAbrir && <button type="button" onClick={onAbrir} className="text-blue-600 hover:underline">Administrar</button>}
         </div>
       )}

@@ -111,7 +111,7 @@ export interface Tenant {
   slug: string;
   nombre: string;
   estado: 'activo' | 'suspendido' | 'baja';
-  plan: 'esencial' | 'pro' | 'arm';
+  plan: 'bot' | 'crm' | 'pack' | 'esencial' | 'pro' | 'arm';
   dominios: string[];
   /** https://<slug>.<BASE_DOMAIN>, o null si el backend no tiene BASE_DOMAIN. */
   url: string | null;
