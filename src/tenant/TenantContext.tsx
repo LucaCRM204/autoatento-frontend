@@ -21,6 +21,7 @@ import {
   type Modulo, type TenantInfo,
 } from './store';
 import { BrandMark, PoweredBy } from './branding';
+import { aplicarCrm } from './crm';
 
 interface TenantContextValue {
   tenant: TenantInfo;
@@ -109,6 +110,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       .then(({ data }) => {
         const t: TenantInfo = data;
         setTenant(t);
+        aplicarCrm(t.crm);
         aplicarBranding(t);
         // En localhost se puede cambiar de tenant: no reusar la sesión de otro
         const anterior = localStorage.getItem('aa_tenant');

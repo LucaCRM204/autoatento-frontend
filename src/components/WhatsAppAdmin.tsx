@@ -6,7 +6,7 @@ interface WASession {
   role: string;
   status: string;
   phone: string | null;
-  // El bot Fiat devuelve un mapa { cronos: true, argo: false, ... }.
+  // El bot devuelve un mapa { cronos: true, argo: false, ... } con los modelos que conoce.
   videos?: Record<string, boolean>;
   // Compatibilidad con bots viejos que devuelven hasVideo<Modelo>.
   [legacy: string]: unknown;
@@ -14,9 +14,11 @@ interface WASession {
 
 interface Usuario { id: number; name: string; role: string; }
 
-// ===== MODELOS FIAT =====
+// ===== MODELOS (videos y anuncios por modelo) =====
 // El "key" es lo que viaja al bot (ad-mapping y /video/:modelo).
-// Para sumar o sacar modelos, tocar solo esta lista.
+// Cada tenant pasa su lista (prop "modelos"); si no pasa ninguna, se usan
+// los modelos que informa el bot en sus sesiones. MODELOS_FIAT queda como
+// lista de referencia para concesionarias Fiat.
 export const MODELOS_FIAT = [
   { key: 'cronos',   label: 'Cronos' },
   { key: 'argo',     label: 'Argo' },
@@ -28,10 +30,10 @@ export const MODELOS_FIAT = [
   { key: 'titano',   label: 'Titano' },
 ] as const;
 
-type ModeloFiat = typeof MODELOS_FIAT[number]['key'];
+type ModeloFiat = string;
+export interface ModeloBot { key: string; label: string }
 
-const labelModelo = (key: string) =>
-  MODELOS_FIAT.find(m => m.key === key)?.label ?? key;
+const capitalizar = (k: string) => k.charAt(0).toUpperCase() + k.slice(1);
 
 const tieneVideo = (s: WASession, modelo: string): boolean => {
   if (s.videos && typeof s.videos[modelo] === 'boolean') return s.videos[modelo];
@@ -52,9 +54,13 @@ interface AdMapping {
 interface Props {
   botApiUrl: string;
   title?: string;
+  /** Modelos con video / anuncio propio. Sin esto, salen de lo que informa el bot. */
+  modelos?: readonly ModeloBot[];
+  /** Marca para los textos ("Video Fiat Cronos"). Opcional. */
+  marca?: string;
 }
 
-export default function WhatsAppAdmin({ botApiUrl, title = 'WhatsApp Admin' }: Props) {
+export default function WhatsAppAdmin({ botApiUrl, title = 'WhatsApp Admin', modelos: modelosProp, marca }: Props) {
   const [pw, setPw] = useState('');
   const [authed, setAuthed] = useState(false);
   const [loginErr, setLoginErr] = useState(false);
@@ -73,7 +79,12 @@ export default function WhatsAppAdmin({ botApiUrl, title = 'WhatsApp Admin' }: P
   const [showAdMapping, setShowAdMapping] = useState(false);
   const [adMapping, setAdMapping] = useState<AdMapping[]>([]);
   const [newSourceId, setNewSourceId] = useState('');
-  const [newModelo, setNewModelo] = useState<ModeloFiat>(MODELOS_FIAT[0].key);
+  const modelos: readonly ModeloBot[] = modelosProp?.length
+    ? modelosProp
+    : [...new Set(sessions.flatMap((x) => Object.keys(x.videos || {})))].map((k) => ({ key: k, label: capitalizar(k) }));
+  const labelModelo = (key: string) => modelos.find(m => m.key === key)?.label ?? capitalizar(key);
+  const pref = marca ? `${marca} ` : '';
+  const [newModelo, setNewModelo] = useState<ModeloFiat>(modelosProp?.[0]?.key || '');
   const [newDescripcion, setNewDescripcion] = useState('');
 
   const hdrs = useCallback(() => ({ 'Content-Type': 'application/json', 'x-admin-password': pw }), [pw]);
@@ -216,6 +227,7 @@ export default function WhatsAppAdmin({ botApiUrl, title = 'WhatsApp Admin' }: P
 
   const agregarAdMapping = async () => {
     if (!newSourceId.trim()) { alert('Falta el Source ID del anuncio'); return; }
+    if (!newModelo) { alert('Elegí el modelo del anuncio'); return; }
     try {
       const res = await fetch(`${botApiUrl}/api/ad-mapping`, {
         method: 'POST', headers: hdrs(),
@@ -271,7 +283,7 @@ export default function WhatsAppAdmin({ botApiUrl, title = 'WhatsApp Admin' }: P
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h2 className="text-3xl font-bold text-gray-800">📱 {title}</h2>
-          <span className="text-sm text-gray-400">Un WhatsApp por vendedor · atiende con IA y la grilla Fiat, manda el video si está cargado y entrega el lead calificado al CRM</span>
+          <span className="text-sm text-gray-400">Un WhatsApp por vendedor · atiende con IA, manda el video si está cargado y entrega el lead calificado al CRM</span>
         </div>
         <div className="flex gap-2">
           <button
@@ -314,8 +326,9 @@ export default function WhatsAppAdmin({ botApiUrl, title = 'WhatsApp Admin' }: P
               onChange={e => setNewModelo(e.target.value as ModeloFiat)}
               className="text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white"
             >
-              {MODELOS_FIAT.map(m => (
-                <option key={m.key} value={m.key}>Fiat {m.label}</option>
+              <option value="">Elegí un modelo</option>
+              {modelos.map(m => (
+                <option key={m.key} value={m.key}>{pref}{m.label}</option>
               ))}
             </select>
             <input
@@ -340,7 +353,7 @@ export default function WhatsAppAdmin({ botApiUrl, title = 'WhatsApp Admin' }: P
                   <div>
                     <span className="font-mono text-xs bg-gray-100 px-2 py-0.5 rounded">{m.source_id}</span>
                     <span className="mx-2">→</span>
-                    <span className="font-medium">Fiat {labelModelo(m.modelo)}</span>
+                    <span className="font-medium">{pref}{labelModelo(m.modelo)}</span>
                     {m.descripcion && <span className="text-gray-400 ml-2">({m.descripcion})</span>}
                   </div>
                   <button
@@ -464,14 +477,14 @@ export default function WhatsAppAdmin({ botApiUrl, title = 'WhatsApp Admin' }: P
 
           {/* Videos por modelo */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-3">
-            {MODELOS_FIAT.map(({ key: modelo, label }) => {
+            {modelos.map(({ key: modelo, label }) => {
               const tiene = tieneVideo(s, modelo);
               const key = `${s.supervisorId}_${modelo}`;
               const subiendo = uploadingVideo[key];
               return (
                 <div key={modelo} className={`p-3 rounded-lg border ${tiene ? 'bg-green-50 border-green-200' : 'bg-amber-50 border-amber-200'}`}>
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm font-medium text-gray-700">🎬 Video Fiat {label} <span className="text-gray-400 font-normal">(opcional)</span></span>
+                    <span className="text-sm font-medium text-gray-700">🎬 Video {pref}{label} <span className="text-gray-400 font-normal">(opcional)</span></span>
                     <span className={`text-xs px-2 py-0.5 rounded-full ${tiene ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
                       {tiene ? '✅ Cargado' : '⚠️ Falta'}
                     </span>

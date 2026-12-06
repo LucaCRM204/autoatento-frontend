@@ -18,8 +18,9 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
   const [slug, setSlug] = useState('');
   const [slugTocado, setSlugTocado] = useState(false);
   const [plan, setPlan] = useState('esencial');
+  const [rubro, setRubro] = useState('');
   const [dominios, setDominios] = useState('');
-  const [color, setColor] = useState('#2563eb');
+  const [color, setColor] = useState('#ff4f00');
   const [logo, setLogo] = useState('');
   const [marcas, setMarcas] = useState('');
   const [timezone, setTimezone] = useState(ZONAS[0]);
@@ -36,13 +37,21 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
   const cfg = useConfigPanel();
   const errorSlug = problemaSlug(slug, cfg?.slugs_reservados);
 
+  /** Al elegir rubro se proponen sus módulos (ej. presupuestos y marcas solo en concesionarias). */
+  const elegirRubro = (r: string) => {
+    setRubro(r);
+    const sugeridos = cfg?.modulos_por_rubro?.[r];
+    if (sugeridos) setModulos((m) => ({ ...m, ...sugeridos }));
+  };
+
   const enviar = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
     if (errorSlug) return setError(`Slug: ${errorSlug}`);
+    if (!rubro) return setError('Elegí el rubro del cliente');
     const listaMarcas = lista(marcas).map((m) => m.toLowerCase());
     const body: any = {
-      slug, nombre, plan,
+      slug, nombre, plan, rubro,
       dominios: lista(dominios),
       branding: { nombre, color_primario: color, ...(logo ? { logo_url: logo } : {}) },
       modulos,
@@ -103,6 +112,20 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
             {cfg?.base_domain
               ? <span className="font-mono break-all">https://{slug && !errorSlug ? slug : '<slug>'}.{cfg.base_domain}</span>
               : <span className="text-amber-700">{cfg ? 'el backend no tiene BASE_DOMAIN: el CRM se abre solo por los dominios propios' : '…'}</span>}
+          </div>
+          <div className="sm:col-span-2">
+            <Field label="Rubro" ayuda="Carga las etapas del embudo, los campos, las etiquetas, las plantillas y los prompts del bot y del agente. El cliente después lo adapta desde Configuración.">
+              <div className="grid gap-2 sm:grid-cols-3">
+                {(cfg?.rubros || []).map((r) => (
+                  <button key={r.key} type="button" onClick={() => elegirRubro(r.key)}
+                    className={`text-left rounded-lg border px-3 py-2 ${rubro === r.key ? 'border-orange-500 bg-orange-50 ring-1 ring-orange-500' : 'border-slate-200 hover:bg-slate-50'}`}>
+                    <div className="text-sm font-semibold text-slate-900">{r.nombre}</div>
+                    <div className="text-xs text-slate-500">{r.descripcion}</div>
+                  </button>
+                ))}
+                {!cfg && <span className="text-sm text-slate-400">Cargando rubros…</span>}
+              </div>
+            </Field>
           </div>
           <Field label="Plan">
             <Select value={plan} onChange={(e) => setPlan(e.target.value)}>

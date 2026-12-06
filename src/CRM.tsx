@@ -27,11 +27,15 @@ import {
   UserPlus,
   MessageCircle,
   Bot,
+  SlidersHorizontal,
 } from "lucide-react";
 import { api } from "./api";
 import { useTenant } from "./tenant/TenantContext";
 import { BrandMark, PoweredBy } from "./tenant/branding";
-import WhatsAppAdmin from "./components/WhatsAppAdmin";
+import WhatsAppAdmin, { MODELOS_FIAT } from "./components/WhatsAppAdmin";
+import Configuracion from "./components/Configuracion";
+import { CamposNuevoLead, leerCamposNuevoLead, limpiarCamposNuevoLead, EtiquetaSelector, CamposFicha, ResumenLead } from "./components/CamposLead";
+import { roles, estados, fuentes, v as voc, etiquetas as etiquetasCrm, etiqueta as etiquetaCrm, camposExtra, campoColumna, completarPlantilla, valorCampo, crm as crmCfg, parseCampos, type Campo } from "./tenant/crm";
 import {
   listUsers,
   createUser as apiCreateUser,
@@ -96,41 +100,8 @@ function getDescendantUserIds(
   return out;
 }
 
-const roles: Record<string, string> = {
-  owner: "Dueño",
-  director: "Director",
-  gerente: "Gerente",
-  supervisor: "Supervisor",
-  vendedor: "Vendedor",
-};
-
-const estados: Record<string, { label: string; color: string }> = {
-  nuevo: { label: "Nuevo", color: "bg-blue-500" },
-  contactado: { label: "Contactado", color: "bg-yellow-500" },
-  interesado: { label: "Interesado", color: "bg-orange-500" },
-  negociacion: { label: "Negociación", color: "bg-purple-500" },
-  vendido: { label: "Vendido", color: "bg-green-600" },
-  perdido: { label: "Perdido", color: "bg-red-500" },
-  numero_invalido: { label: "Número inválido", color: "bg-gray-500" },
-  no_contesta_1: { label: "No contesta 1", color: "bg-amber-500" },
-  no_contesta_2: { label: "No contesta 2", color: "bg-orange-600" },
-  no_contesta_3: { label: "No contesta 3", color: "bg-red-600" },
-  rellamado: { label: "Rellamado", color: "bg-orange-600" },
-  // Estado protegido: solo owner/director/gerente pueden modificarlo (ver backend)
-  rechazado_supervisor: { label: "Rechazado por Supervisor", color: "bg-red-700" },
-};
-
-// Fuente única: todos los leads que entran al sistema (bot de WhatsApp,
-// formularios vía Zapier, carga manual) se etiquetan como "community".
-const fuentes: Record<
-  string,
-  { label: string; color: string; icon: string }
-> = {
-  community: { label: "Community", color: "bg-green-600", icon: "💬" },
-  Emanuel: { label: "Emanuel", color: "bg-violet-500", icon: "👤" },
-  fast_lead: { label: "Fast Lead", color: "bg-amber-500", icon: "⚡" },
-  otro: { label: "Otro", color: "bg-gray-400", icon: "❓" },
-};
+// Roles, estados y fuentes salen del rubro del tenant (src/tenant/crm.ts,
+// config editable en Configuración). Se importan como objetos mutables.
 
 // Configuración de bots para el round-robin manual del frontend
 // (independiente de la distribución ponderada del backend).
@@ -155,6 +126,8 @@ type LeadRow = {
   entrega?: boolean;
   fecha?: string;
   estado: keyof typeof estados;
+  etiqueta?: string | null; // caliente / tibio / frío (config del rubro)
+  campos?: Record<string, unknown> | null; // campos personalizados del rubro
   vendedor: number | null;
   notas?: string;
   fuente: keyof typeof fuentes | string;
@@ -266,9 +239,11 @@ const downloadAllLeadsExcel = (leads: LeadRow[], userById: Map<number, any>, fue
       'ID': lead.id,
       'Cliente': lead.nombre,
       'Teléfono': showPhoneExport(lead.telefono),
-      'Modelo': lead.modelo,
+      [voc('item')]: lead.modelo,
       'Forma de Pago': lead.formaPago || '',
       'Info Usado': lead.infoUsado || '',
+      'Temperatura': etiquetaCrm(lead.etiqueta)?.label || '',
+      ...Object.fromEntries(camposExtra().map((c: Campo) => [c.label, valorCampo(c, lead.campos?.[c.key])])),
       'Entrega': lead.entrega ? 'Sí' : 'No',
       'Estado': estados[lead.estado]?.label || lead.estado,
       'Fuente': fuente.label,
@@ -323,9 +298,11 @@ const downloadLeadsByStateExcel = (leads: LeadRow[], estado: string, userById: M
       'ID': lead.id,
       'Cliente': lead.nombre,
       'Teléfono': showPhoneExport(lead.telefono),
-      'Modelo': lead.modelo,
+      [voc('item')]: lead.modelo,
       'Forma de Pago': lead.formaPago || '',
       'Info Usado': lead.infoUsado || '',
+      'Temperatura': etiquetaCrm(lead.etiqueta)?.label || '',
+      ...Object.fromEntries(camposExtra().map((c: Campo) => [c.label, valorCampo(c, lead.campos?.[c.key])])),
       'Entrega': lead.entrega ? 'Sí' : 'No',
       'Fuente': fuente.label,
       'Vendedor': vendedor?.name || 'Sin asignar',
@@ -381,7 +358,7 @@ export default function CRM() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [_socket, _setSocket] = useState<Socket | null>(null);
   const [activeSection, setActiveSection] = useState<
-  "dashboard" | "leads" | "calendar" | "ranking" | "users" | "alerts" | "team" | "presupuestos" | "tareas" | "analytics" | "metas" | "asignar_tareas" | "whatsapp" | "whatsapp_admin" | "agente"
+  "dashboard" | "leads" | "calendar" | "ranking" | "users" | "alerts" | "team" | "presupuestos" | "tareas" | "analytics" | "metas" | "asignar_tareas" | "whatsapp" | "whatsapp_admin" | "agente" | "configuracion"
 >("dashboard");
   const [loginError, setLoginError] = useState("");
   const [selectedEstado, setSelectedEstado] = useState<string | null>(null);
@@ -523,6 +500,8 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
     vendedor: L.assigned_to ?? L.vendedor ?? null,
     notas: L.notas || "",
     fuente: (L.fuente || "otro") as LeadRow["fuente"],
+    etiqueta: L.etiqueta ?? null,
+    campos: parseCampos(L.campos),
     historial: L.historial || [],
     created_by: L.created_by || null,
     // Si el evento no trae recordatorios, no se pisan los que ya están cargados
@@ -605,6 +584,8 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
         vendedor: L.assigned_to ?? null,
         notas: L.notas || "",
         fuente: (L.fuente || "otro") as LeadRow["fuente"],
+        etiqueta: L.etiqueta ?? null,
+        campos: parseCampos(L.campos),
         historial: L.historial || [],
         created_by: L.created_by || null,
         notasCount: Number(L.notas_count) || 0,
@@ -663,8 +644,9 @@ useEffect(() => {
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps
 }, []);
-// Plantillas de WhatsApp
-const plantillasWhatsApp = {
+// Plantillas de WhatsApp: salen de la config del rubro (Configuración > Plantillas).
+// plantillasBase queda como respaldo si el tenant no tiene ninguna.
+const plantillasBase = {
   primerContacto: {
     nombre: "Primer Contacto",
     emoji: "👋",
@@ -707,7 +689,18 @@ const plantillasWhatsApp = {
     plantilla: (nombre: string, modelo: string) =>
       `Hola ${nombre}! Muchas gracias por confiar en nosotros para la compra de tu ${modelo} 🚗\n\nCualquier cosa que necesites, acá estoy para ayudarte.\n\n¡Disfrutá tu 0km! 🎉`,
   },
-};    
+};
+const plantillasCrm = crmCfg()?.plantillas || [];
+const plantillasWhatsApp: Record<string, { nombre: string; emoji: string; plantilla: (nombre: string, modelo: string, vendedor: string) => string }> =
+  plantillasCrm.length
+    ? Object.fromEntries(plantillasCrm.map((pl) => [pl.key, {
+        nombre: pl.nombre,
+        emoji: pl.emoji || '💬',
+        plantilla: (nombre: string, modelo: string, vendedor: string) => completarPlantilla(pl.texto, {
+          nombre, item: modelo || voc('item').toLowerCase(), vendedor: vendedor || '', empresa: nombreMarca,
+        }),
+      }]))
+    : plantillasBase;
   // ===== Acceso por rol =====
   const getAccessibleUserIds = (user: any) => {
     if (!user) return [] as number[];
@@ -2094,6 +2087,22 @@ const getDashboardStats = (teamFilter?: string) => {
     return sourceData;
   };
  
+  // Etiqueta y campos personalizados del rubro (ficha del lead)
+  const guardarDatosLead = async (leadId: number, patch: { etiqueta?: string | null; campos?: Record<string, unknown> }) => {
+    try {
+      const updated = await apiUpdateLead(leadId, patch as any);
+      const cambios: Partial<LeadRow> = {
+        ...(patch.etiqueta !== undefined ? { etiqueta: updated?.etiqueta ?? patch.etiqueta } : {}),
+        ...(patch.campos !== undefined ? { campos: parseCampos(updated?.campos) ?? null } : {}),
+      };
+      setLeads((prev) => prev.map((l) => (l.id === leadId ? { ...l, ...cambios } : l)));
+      setLeadParaNotas((prev) => (prev && prev.id === leadId ? { ...prev, ...cambios } : prev));
+    } catch (e: any) {
+      alert(e?.response?.data?.error || 'No se pudo guardar');
+      throw e;
+    }
+  };
+
   // ===== Acciones de Leads (API) =====
   const mapLeadFromApi = (L: any): LeadRow => ({
   id: L.id,
@@ -2108,9 +2117,11 @@ const getDashboardStats = (teamFilter?: string) => {
   vendedor: L.assigned_to ?? null,
   notas: L.notas || "",
   fuente: (L.fuente || "otro") as LeadRow["fuente"],
+  etiqueta: L.etiqueta ?? null,
+  campos: parseCampos(L.campos),
   historial: L.historial || [],
   created_by: L.created_by || null,
-  created_at: L.created_at || null,  // AGREGAR ESTA LÍNEA
+  created_at: L.created_at || null,
   last_status_change: L.last_status_change || null,
   ...(L.notas_count !== undefined ? { notasCount: Number(L.notas_count) || 0 } : {}),
   ...(L.notas_sin_leer !== undefined ? { notasSinLeer: Number(L.notas_sin_leer) || 0 } : {}),
@@ -2211,8 +2222,17 @@ const getDashboardStats = (teamFilter?: string) => {
       const vendedorSelVal = (document.getElementById("new-vendedor") as HTMLSelectElement)
         ?.value;
 
-      if (!nombre || !telefono || !modelo) {
-        alert("Por favor completa los campos obligatorios: Nombre, Teléfono y Modelo");
+      // Campos según el rubro (Configuración > Campos)
+      const campoModelo = campoColumna('modelo');
+      const extra = leerCamposNuevoLead();
+      const faltan = [
+        !nombre && 'Nombre',
+        !telefono && 'Teléfono',
+        campoModelo?.requerido && !modelo && campoModelo.label,
+        ...extra.faltan,
+      ].filter(Boolean);
+      if (faltan.length) {
+        alert(`Por favor completá los campos obligatorios: ${faltan.join(', ')}`);
         return;
       }
 
@@ -2257,21 +2277,21 @@ const getDashboardStats = (teamFilter?: string) => {
       }
 
       // Si no se pudo determinar el equipo, usar el primer gerente disponible
+      // (una PyME chica puede no tener gerentes: el lead se crea igual)
       if (!equipo) {
         const primerGerente = users.find(u => u.role === 'gerente' && u.active !== false);
-        if (primerGerente) {
-          equipo = primerGerente.id;
-        } else {
-          alert('No hay gerentes disponibles en el sistema. Contacta al administrador.');
-          return;
-        }
+        if (primerGerente) equipo = primerGerente.id;
       }
 
       const leadData = {
         nombre,
         telefono,
-        modelo,
-        formaPago: formaPago || "Contado",
+        modelo: modelo || null,
+        formaPago: formaPago || (campoColumna('formaPago') ? "Contado" : null),
+        infoUsado: infoUsado || undefined,
+        entrega: !!entrega,
+        campos: extra.campos,
+        etiqueta: extra.etiqueta,
         notas: `Creado por: ${currentUser?.name}${infoUsado ? `\nInfo usado: ${infoUsado}` : ''}${entrega ? '\nEntrega usado: Sí' : ''}`,
         estado: "nuevo",
         fuente,
@@ -2295,13 +2315,11 @@ const getDashboardStats = (teamFilter?: string) => {
       setLeads((prev) => [mapped, ...prev]);
       setShowNewLeadModal(false);
 
-      (document.getElementById("new-nombre") as HTMLInputElement).value = "";
-      (document.getElementById("new-telefono") as HTMLInputElement).value = "";
-      (document.getElementById("new-modelo") as HTMLInputElement).value = "";
-      (document.getElementById("new-infoUsado") as HTMLInputElement).value = "";
-      (document.getElementById("new-fecha") as HTMLInputElement).value = "";
-      (document.getElementById("new-entrega") as HTMLInputElement).checked = false;
-      (document.getElementById("new-fuente") as HTMLSelectElement).value = "creado_por";
+      const limpiar = (id: string) => { const el = document.getElementById(id) as HTMLInputElement | null; if (el) { if (el.type === 'checkbox') el.checked = false; else el.value = ''; } };
+      ["new-nombre", "new-telefono", "new-modelo", "new-infoUsado", "new-fecha", "new-entrega"].forEach(limpiar);
+      const selFuente = document.getElementById("new-fuente") as HTMLSelectElement | null;
+      if (selFuente) selFuente.value = "creado_por";
+      limpiarCamposNuevoLead();
 
       addHistorialEntry(mapped.id, `Creado por ${currentUser?.name}`);
       alert("Lead creado exitosamente");
@@ -2761,7 +2779,7 @@ const getProgresoMes = (vendedor_id: number) => {
   {(() => {
     return [
       { key: "dashboard", label: "Dashboard", Icon: Home },
-    { key: "leads", label: "Leads", Icon: Users },
+    { key: "leads", label: voc('leads'), Icon: Users },
     { key: "tareas", label: "Mis Tareas", Icon: Bell, badge: tareasPendientes.filter(t => !t.completada && t.prioridad === 'alta' && (currentUser?.role !== 'vendedor' || t.asignadoA === currentUser?.id)).length },
     { key: "calendar", label: "Calendario", Icon: Calendar },
     ...(modulo("ranking") ? [{ key: "ranking", label: "Ranking", Icon: Trophy }] : []),
@@ -2796,6 +2814,9 @@ const getProgresoMes = (vendedor_id: number) => {
       : []),
     ...(modulo("agente_ia") && (isOwner() || ["director", "gerente"].includes(currentUser?.role))
       ? [{ key: "agente", label: "Agente IA", Icon: Bot }]
+      : []),
+    ...(isOwner() || currentUser?.role === "director"
+      ? [{ key: "configuracion", label: "Configuración", Icon: SlidersHorizontal }]
       : []),
   ];
   })().map(({ key, label, Icon, badge }) => (
@@ -3346,7 +3367,7 @@ const getProgresoMes = (vendedor_id: number) => {
                     Contacto
                   </th>
                   <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">
-                    Vehículo
+                    {voc('item')}
                   </th>
                   <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">
                     Estado
@@ -3402,6 +3423,7 @@ const getProgresoMes = (vendedor_id: number) => {
                               Usado: {lead.infoUsado}
                             </div>
                           )}
+<ResumenLead lead={lead} />
                         </div>
                       </td>
                       <td className="px-4 py-2">
@@ -3502,7 +3524,8 @@ const getProgresoMes = (vendedor_id: number) => {
     {cantNotas(lead) > 0 ? `(${cantNotas(lead)})` : ''}
   </span>
 </button>
- <button
+ {modulo("presupuestos") && (
+<button
       onClick={(e) => {
         e.stopPropagation();
         setLeadParaCotizacion(lead);
@@ -3514,6 +3537,7 @@ const getProgresoMes = (vendedor_id: number) => {
       <span>💰</span>
       <span>Cotiz</span>
     </button>
+)}
     
     
                           {modulo("presupuestos") && (
@@ -4091,7 +4115,7 @@ const getProgresoMes = (vendedor_id: number) => {
                 Contacto
               </th>
               <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                Vehículo
+                {voc('item')}
               </th>
               <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
                 Estado
@@ -4169,6 +4193,7 @@ const getProgresoMes = (vendedor_id: number) => {
                             Usado: {lead.infoUsado}
                           </div>
                         )}
+<ResumenLead lead={lead} />
                       </div>
                     </td>
                     <td className="px-4 py-4">
@@ -4262,7 +4287,8 @@ const getProgresoMes = (vendedor_id: number) => {
                         </button>
 
                         {/* Cotizar */}
-                        <button
+                        {modulo("presupuestos") && (
+<button
                           onClick={(e) => {
                             e.stopPropagation();
                             setLeadParaCotizacion(lead);
@@ -4273,6 +4299,7 @@ const getProgresoMes = (vendedor_id: number) => {
                         >
                           💰
                         </button>
+)}
 
                         {/* Observaciones */}
                         <button
@@ -5124,7 +5151,7 @@ const getProgresoMes = (vendedor_id: number) => {
                                   Contacto
                                 </th>
                                 <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">
-                                  Vehículo
+                                  {voc('item')}
                                 </th>
                                 <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">
                                   Estado
@@ -5174,6 +5201,7 @@ const getProgresoMes = (vendedor_id: number) => {
                                             Usado: {lead.infoUsado}
                                           </div>
                                         )}
+<ResumenLead lead={lead} />
                                       </div>
                                     </td>
                                     <td className="px-4 py-2">
@@ -5240,7 +5268,8 @@ const getProgresoMes = (vendedor_id: number) => {
     {cantNotas(lead) > 0 ? `(${cantNotas(lead)})` : ''}
   </span>
 </button>
- <button
+ {modulo("presupuestos") && (
+<button
       onClick={(e) => {
         e.stopPropagation();
         setLeadParaCotizacion(lead);
@@ -5252,6 +5281,7 @@ const getProgresoMes = (vendedor_id: number) => {
       <span>💰</span>
       <span>Cotiz</span>
     </button>
+)}
     
     {modulo("presupuestos") && (
     <button
@@ -6342,6 +6372,8 @@ const getProgresoMes = (vendedor_id: number) => {
     <WhatsAppAdmin
       botApiUrl={WHATSAPP_BOT_URL}
       title={`WhatsApp Admin — ${nombreMarca}`}
+      modelos={/fiat/i.test(tenant.config?.marca_default || '') ? MODELOS_FIAT : undefined}
+      marca={tenant.config?.marca_default}
     />
   </div>
 )}
@@ -6357,6 +6389,10 @@ const getProgresoMes = (vendedor_id: number) => {
     onAbrirNotas={abrirNotas}
     onAbrirHistorial={openHistorialModal}
   />
+)}
+    {/* Configuración del CRM (rubro, etapas, campos, marca...) */}
+{activeSection === "configuracion" && (isOwner() || currentUser?.role === "director") && (
+  <Configuracion />
 )}
     {/* Agente IA */}
 {activeSection === "agente" && modulo("agente_ia") && (isOwner() || ["director", "gerente"].includes(currentUser?.role)) && (
@@ -7376,7 +7412,7 @@ const getProgresoMes = (vendedor_id: number) => {
                 <div className="text-sm space-y-1">
                   <div><strong>Cliente:</strong> {leadToDelete.nombre}</div>
                   <div><strong>Teléfono:</strong> {showPhone(leadToDelete.telefono, leadToDelete.estado)}</div>
-                  <div><strong>Modelo:</strong> {leadToDelete.modelo}</div>
+                  <div><strong>{voc('item')}:</strong> {leadToDelete.modelo}</div>
                   <div><strong>Estado:</strong> {estados[leadToDelete.estado]?.label || leadToDelete.estado}</div>
                   <div><strong>Vendedor:</strong> {leadToDelete.vendedor ? userById.get(leadToDelete.vendedor)?.name : 'Sin asignar'}</div>
                   {leadToDelete.created_by && (
@@ -7528,7 +7564,7 @@ const getProgresoMes = (vendedor_id: number) => {
                       {showPhone(leadToReassign.telefono, leadToReassign.estado)}
                     </div>
                     <div>
-                      <span className="font-medium text-gray-600">Vehículo:</span>{" "}
+                      <span className="font-medium text-gray-600">{voc('item')}:</span>{" "}
                       {leadToReassign.modelo}
                     </div>
                     <div>
@@ -7897,7 +7933,7 @@ const getProgresoMes = (vendedor_id: number) => {
                   {editingLeadObservaciones.nombre} |{" "}
                   <span className="font-medium ml-2">Teléfono:</span>{" "}
                   {showPhone(editingLeadObservaciones.telefono, editingLeadObservaciones.estado)} |{" "}
-                  <span className="font-medium ml-2">Vehículo:</span>{" "}
+                  <span className="font-medium ml-2">{voc('item')}:</span>{" "}
                   {editingLeadObservaciones.modelo}
                 </p>
                 <p className="text-sm text-gray-600">
@@ -7977,7 +8013,7 @@ const getProgresoMes = (vendedor_id: number) => {
                   {viewingLeadHistorial.nombre} |{" "}
                   <span className="font-medium ml-2">Teléfono:</span>{" "}
                   {showPhone(viewingLeadHistorial.telefono, viewingLeadHistorial.estado)} |{" "}
-                  <span className="font-medium ml-2">Vehículo:</span>{" "}
+                  <span className="font-medium ml-2">{voc('item')}:</span>{" "}
                   {viewingLeadHistorial.modelo}
                 </p>
               </div>
@@ -8038,12 +8074,12 @@ const getProgresoMes = (vendedor_id: number) => {
           <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
             <div className="bg-white rounded-xl p-6 w-full max-w-3xl">
               <div className="flex justify-between items-center mb-6">
-                <h3 className="text-xl font-semibold text-gray-800">Nuevo Lead</h3>
+                <h3 className="text-xl font-semibold text-gray-800">Nuevo {voc('lead')}</h3>
                 <button onClick={() => setShowNewLeadModal(false)}>
                   <X size={24} className="text-gray-600" />
                 </button>
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-4 max-h-[70vh] overflow-y-auto pr-1">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
                     Nombre *
@@ -8064,39 +8100,48 @@ const getProgresoMes = (vendedor_id: number) => {
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
+                {campoColumna('modelo') && (
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Modelo *
+                    {campoColumna('modelo')?.label}{campoColumna('modelo')?.requerido ? ' *' : ''}
                   </label>
                   <input
                     type="text"
                     id="new-modelo"
+                    placeholder={campoColumna('modelo')?.placeholder}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
+                )}
+                {campoColumna('formaPago') && (
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Forma de Pago
+                    {campoColumna('formaPago')?.label}
                   </label>
                   <select
                     id="new-formaPago"
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                   >
-                    <option value="Contado">Contado</option>
-                    <option value="Financiado">Financiado</option>
+                    {(campoColumna('formaPago')?.opciones?.length ? campoColumna('formaPago')!.opciones! : ['Contado', 'Financiado']).map((o) => (
+                      <option key={o} value={o}>{o}</option>
+                    ))}
                   </select>
                 </div>
+                )}
+                {campoColumna('infoUsado') && (
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Info Usado
+                    {campoColumna('infoUsado')?.label}
                   </label>
                   <input
                     type="text"
                     id="new-infoUsado"
-                    placeholder="Marca Modelo Año"
+                    placeholder={campoColumna('infoUsado')?.placeholder || "Marca Modelo Año"}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
+                )}
+                <CamposNuevoLead />
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
                     Fecha
@@ -8107,6 +8152,7 @@ const getProgresoMes = (vendedor_id: number) => {
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
+                {campoColumna('entrega') && (
                 <div className="col-span-2 flex items-center space-x-3">
                   <input
                     type="checkbox"
@@ -8114,9 +8160,10 @@ const getProgresoMes = (vendedor_id: number) => {
                     className="rounded border-gray-300 text-blue-600 focus:ring-2 focus:ring-blue-500"
                   />
                   <span className="text-sm text-gray-700">
-                    Entrega de vehículo usado
+                    {campoColumna('entrega')?.label}
                   </span>
                 </div>
+                )}
                 <div className="col-span-2 flex items-center space-x-3">
                   <input
                     type="checkbox"
@@ -8169,9 +8216,9 @@ const getProgresoMes = (vendedor_id: number) => {
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                   >
                     <option value="creado_por">👤 Creado por vendedor</option>
-                    <option value="community">💬 Community</option>
-                    <option value="Emanuel">👤 Emanuel</option>
-                    <option value="otro">❓ Otro</option>
+                    {Object.entries(fuentes).filter(([k]) => k !== 'creado_por').map(([k, f]) => (
+                      <option key={k} value={k}>{f.icon} {f.label}</option>
+                    ))}
                   </select>
                 </div>
                 <div className="col-span-2 bg-blue-50 border border-blue-200 rounded-lg p-3">
@@ -9815,6 +9862,25 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
         </button>
       </div>
 
+      {/* Datos del rubro: temperatura y campos personalizados */}
+      {(etiquetasCrm().length > 0 || camposExtra().length > 0) && (
+        <div className="mb-6 space-y-3">
+          {etiquetasCrm().length > 0 && (
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-sm font-medium text-gray-700">Temperatura:</span>
+              <EtiquetaSelector
+                etiqueta={leadParaNotas.etiqueta}
+                onChange={(et) => guardarDatosLead(leadParaNotas.id, { etiqueta: et })}
+              />
+            </div>
+          )}
+          <CamposFicha
+            campos={leadParaNotas.campos}
+            onGuardar={(campos) => guardarDatosLead(leadParaNotas.id, { campos })}
+          />
+        </div>
+      )}
+
       {/* Timeline de notas */}
       <div className="space-y-3 mb-6 max-h-96 overflow-y-auto">
         {(!leadParaNotas.notasInternas || leadParaNotas.notasInternas.length === 0) ? (
@@ -10107,7 +10173,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
             <span className="text-gray-900">{showPhone(leadParaAsignarTarea.telefono, leadParaAsignarTarea.estado)}</span>
           </div>
           <div>
-            <span className="font-medium text-gray-700">Vehículo:</span>{" "}
+            <span className="font-medium text-gray-700">{voc('item')}:</span>{" "}
             <span className="text-gray-900">{leadParaAsignarTarea.modelo}</span>
           </div>
           <div>

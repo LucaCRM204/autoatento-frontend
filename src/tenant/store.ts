@@ -1,3 +1,4 @@
+import type { CrmConfig } from './crm';
 /**
  * Tenant actual, accesible fuera de React (axios, fetch, socket).
  * Lo completa TenantProvider al cargar la app con GET /api/public/tenant.
@@ -27,6 +28,8 @@ export interface TenantInfo {
     marcas?: string[];
     marca_default?: string;
   };
+  /** Config del CRM según el rubro (etapas, campos, etiquetas, fuentes, textos). */
+  crm?: CrmConfig;
 }
 
 /** URL del backend con /api al final (VITE_API_URL). */
@@ -39,7 +42,17 @@ export const DEFAULT_COLOR = '#ff4f00';
 
 let actual: TenantInfo | null = null;
 
+/** El logo subido viene como ruta del backend (/api/public/imagen/...): se completa con la URL del API. */
+export function urlRecurso(u?: string): string | undefined {
+  if (!u) return u;
+  return u.startsWith('/api/') ? `${BACKEND_ROOT}${u}` : u;
+}
+
 export function setTenant(t: TenantInfo | null) {
+  if (t?.branding) {
+    t.branding.logo_url = urlRecurso(t.branding.logo_url);
+    t.branding.favicon_url = urlRecurso(t.branding.favicon_url);
+  }
   actual = t;
 }
 

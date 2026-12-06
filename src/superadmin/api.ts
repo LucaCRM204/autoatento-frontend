@@ -42,6 +42,12 @@ export interface ConfigPanel {
   /** BASE_DOMAIN del backend (ej. pymeatenta.com.ar), o null si no está configurado. */
   base_domain: string | null;
   slugs_reservados: string[];
+  /** Plantillas de rubro (concesionaria, inmobiliaria, consultorio, comercio, servicios). */
+  rubros?: { key: string; nombre: string; descripcion: string }[];
+  rubro_default?: string;
+  planes?: string[];
+  /** Módulos sugeridos por rubro (ej. presupuestos solo en concesionarias). */
+  modulos_por_rubro?: Record<string, Record<string, boolean>>;
 }
 
 let configCache: Promise<ConfigPanel> | null = null;
@@ -97,6 +103,8 @@ export interface Tenant {
   dominios: string[];
   /** https://<slug>.<BASE_DOMAIN>, o null si el backend no tiene BASE_DOMAIN. */
   url: string | null;
+  /** Rubro efectivo (config.rubro o concesionaria). */
+  rubro?: string;
   modulos: Record<string, boolean>;
   branding: { nombre?: string; logo_url?: string; favicon_url?: string; color_primario?: string };
   config: Record<string, any>;

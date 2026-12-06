@@ -1,6 +1,6 @@
 /** Detalle y edición de un tenant (pestañas). */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { sa, errorDe, MODULOS, SECRETOS, type Tenant, type EventoAuditoria } from './api';
+import { sa, errorDe, MODULOS, SECRETOS, useConfigPanel, type Tenant, type EventoAuditoria } from './api';
 import { Button, Card, EstadoBadge, Field, Input, Select, Textarea, Aviso, Confirmar, fecha, lista, toast } from './ui';
 import { ir } from './nav';
 import ListaAuditoria from './ListaAuditoria';
@@ -47,7 +47,7 @@ export default function TenantDetalle({ id, tab = 'resumen' }: { id: number; tab
             <h1 className="text-xl sm:text-2xl font-bold text-slate-900 truncate">{t.branding?.nombre || t.nombre}</h1>
             <EstadoBadge estado={t.estado} />
           </div>
-          <p className="text-sm text-slate-500 truncate">{t.slug} · plan {t.plan} · alta {fecha(t.created_at)}</p>
+          <p className="text-sm text-slate-500 truncate">{t.slug} · {t.rubro || 'concesionaria'} · plan {t.plan} · alta {fecha(t.created_at)}</p>
         </div>
       </div>
 
@@ -167,17 +167,24 @@ const Dato = ({ l, children }: { l: string; children: ReactNode }) => (
 
 // ---------- general ----------
 function General({ t, guardar }: Props) {
+  const cfg = useConfigPanel();
   const [nombre, setNombre] = useState(t.nombre);
   const [plan, setPlan] = useState<string>(t.plan);
+  const [rubro, setRubro] = useState<string>(t.rubro || 'concesionaria');
   const [dominios, setDominios] = useState(t.dominios.join(', '));
   return (
     <Card titulo="General">
       <div className="grid gap-4 sm:grid-cols-2 max-w-3xl">
         <Field label="Nombre (interno)"><Input value={nombre} onChange={(e) => setNombre(e.target.value)} /></Field>
         <Field label="Plan"><Select value={plan} onChange={(e) => setPlan(e.target.value)}><option value="esencial">Esencial</option><option value="pro">Pro</option><option value="arm">ARM</option></Select></Field>
+        <Field label="Rubro" ayuda="Cambiarlo cambia la plantilla base; lo que el cliente personalizó en Configuración se mantiene.">
+          <Select value={rubro} onChange={(e) => setRubro(e.target.value)}>
+            {(cfg?.rubros || [{ key: rubro, nombre: rubro }]).map((r) => <option key={r.key} value={r.key}>{r.nombre}</option>)}
+          </Select>
+        </Field>
         <div className="sm:col-span-2"><Field label="Dominios propios" ayuda={`Del cliente, separados por coma; cada uno tiene que apuntar al deploy único de Vercel.${t.url ? ` El subdominio ${t.url.replace('https://', '')} funciona sin cargarlo.` : ''}`}><Input value={dominios} onChange={(e) => setDominios(e.target.value)} /></Field></div>
       </div>
-      <Guardar onClick={() => guardar({ nombre, plan, dominios: lista(dominios) })} />
+      <Guardar onClick={() => guardar({ nombre, plan, dominios: lista(dominios), ...(rubro !== (t.rubro || 'concesionaria') ? { config: { rubro } } : {}) })} />
     </Card>
   );
 }
