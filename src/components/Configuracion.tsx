@@ -2,8 +2,10 @@
  * Configuración del CRM (dueño / admin del tenant).
  *
  * Edita lo que viene de la plantilla del rubro: marca (nombre y logo),
- * etapas del embudo, campos, etiquetas, fuentes, plantillas de WhatsApp,
- * prompts del bot y del agente IA, y textos (vocabulario y nombres de roles).
+ * etapas del embudo, campos, etiquetas, fuentes, plantillas de WhatsApp y
+ * textos (vocabulario y nombres de roles). La pestaña IA muestra las respuestas
+ * del mes, "Pedir más respuestas" y la información del negocio que usa el bot
+ * (los prompts, el modelo y el cupo los define el superadmin).
  * Cada sección se guarda por separado (PUT /api/configuracion/crm) y se puede
  * volver a la plantilla del rubro.
  */
@@ -11,8 +13,9 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import { aplicarCrm, colorFuerte, colorSuave, type CrmConfig } from '../tenant/crm';
 import { urlRecurso } from '../tenant/store';
+import IaDelNegocio from './IaDelNegocio';
 
-type Seccion = 'marca' | 'etapas' | 'campos' | 'etiquetas' | 'fuentes' | 'plantillas' | 'prompts' | 'textos';
+type Seccion = 'marca' | 'etapas' | 'campos' | 'etiquetas' | 'fuentes' | 'plantillas' | 'ia' | 'textos';
 
 interface Vista {
   rubro: string;
@@ -24,7 +27,7 @@ interface Vista {
   marca: { nombre: string; logo_url: string | null };
   puede_editar: boolean;
   /** Consumo de IA del mes (solo dueño/admin). */
-  ia?: { mes: string; gastado_usd: number; tope_usd: number | null; porcentaje: number | null; bloqueado: boolean; llamadas: number; tokens_entrada: number; tokens_salida: number } | null;
+  ia?: { activa: boolean; mes: string; cupo: number; usadas: number; extra: number; porcentaje: number; permitido: boolean; motivo: string | null } | null;
 }
 
 const SECCIONES: { key: Seccion; label: string }[] = [
@@ -34,7 +37,7 @@ const SECCIONES: { key: Seccion; label: string }[] = [
   { key: 'etiquetas', label: 'Etiquetas' },
   { key: 'fuentes', label: 'Fuentes' },
   { key: 'plantillas', label: 'Plantillas' },
-  { key: 'prompts', label: 'Bot y Agente IA' },
+  { key: 'ia', label: 'IA' },
   { key: 'textos', label: 'Textos' },
 ];
 
@@ -112,12 +115,11 @@ export default function Configuracion({ onMarcaCambiada }: { onMarcaCambiada?: (
         </p>
       </div>
 
-      {vista.ia && <ConsumoIa ia={vista.ia} />}
+      {vista.ia && seccion !== 'ia' && <ResumenIa ia={vista.ia} onVer={() => setSeccion('ia')} />}
 
       <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-2">
-        {SECCIONES.map((s) => {
-          const tocada = s.key === 'prompts'
-            ? personalizado.includes('prompt_bot') || personalizado.includes('prompt_agente')
+        {SECCIONES.filter((s) => s.key !== 'ia' || vista.ia).map((s) => {
+          const tocada = s.key === 'ia' ? false
             : s.key === 'textos' ? personalizado.includes('vocabulario') || personalizado.includes('roles')
             : personalizado.includes(s.key);
           return (
@@ -136,7 +138,7 @@ export default function Configuracion({ onMarcaCambiada }: { onMarcaCambiada?: (
         {seccion === 'etiquetas' && <Etiquetas vista={vista} guardar={guardarCrm} />}
         {seccion === 'fuentes' && <Fuentes vista={vista} guardar={guardarCrm} />}
         {seccion === 'plantillas' && <Plantillas vista={vista} guardar={guardarCrm} />}
-        {seccion === 'prompts' && <Prompts vista={vista} guardar={guardarCrm} />}
+        {seccion === 'ia' && vista.ia && <IaDelNegocio />}
         {seccion === 'textos' && <Textos vista={vista} guardar={guardarCrm} />}
       </div>
     </div>
@@ -519,35 +521,6 @@ function Plantillas({ vista, guardar }: { vista: Vista; guardar: Guardar }) {
   );
 }
 
-// ─── Prompts ───
-
-function Prompts({ vista, guardar }: { vista: Vista; guardar: Guardar }) {
-  const [bot, setBot] = useState(vista.crm.prompt_bot || '');
-  const [agente, setAgente] = useState(vista.crm.prompt_agente || '');
-  useEffect(() => { setBot(vista.crm.prompt_bot || ''); setAgente(vista.crm.prompt_agente || ''); }, [vista.crm.prompt_bot, vista.crm.prompt_agente]);
-  const ed = vista.puede_editar;
-  if (!ed) return <p className="text-sm text-gray-600">Solo el dueño o un admin pueden ver y editar los prompts.</p>;
-  return (
-    <div className="space-y-5">
-      <div>
-        <label className="block text-sm font-semibold text-gray-800 mb-1">Bot de WhatsApp</label>
-        <p className="text-xs text-gray-500 mb-2">
-          Cómo atiende el bot a los clientes y qué datos junta antes de cargar el lead. Podés usar <code>{'{{empresa}}'}</code>.
-        </p>
-        <textarea className={`${input} font-mono`} rows={10} maxLength={8000} value={bot} onChange={(e) => setBot(e.target.value)} />
-      </div>
-      <div>
-        <label className="block text-sm font-semibold text-gray-800 mb-1">Agente IA</label>
-        <p className="text-xs text-gray-500 mb-2">
-          Contexto del negocio para el agente que hace el seguimiento de los leads (qué es un próximo paso típico, qué no tiene que hacer nunca).
-        </p>
-        <textarea className={`${input} font-mono`} rows={6} maxLength={4000} value={agente} onChange={(e) => setAgente(e.target.value)} />
-      </div>
-      <Pie vista={vista} secciones={['prompt_bot', 'prompt_agente']} valor={() => ({ prompt_bot: bot, prompt_agente: agente })} guardar={guardar} />
-    </div>
-  );
-}
-
 // ─── Textos ───
 
 function Textos({ vista, guardar }: { vista: Vista; guardar: Guardar }) {
@@ -591,26 +564,19 @@ function Textos({ vista, guardar }: { vista: Vista; guardar: Guardar }) {
   );
 }
 
-function ConsumoIa({ ia }: { ia: NonNullable<Vista['ia']> }) {
-  const tokens = ia.tokens_entrada + ia.tokens_salida;
+function ResumenIa({ ia, onVer }: { ia: NonNullable<Vista['ia']>; onVer: () => void }) {
   const fmt = (n: number) => n.toLocaleString('es-AR');
+  const color = !ia.permitido ? 'bg-red-500' : ia.porcentaje >= 80 ? 'bg-amber-500' : 'bg-green-500';
   return (
-    <div className={`rounded-xl border p-4 ${ia.bloqueado ? 'border-red-200 bg-red-50' : 'border-gray-200 bg-white'}`}>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold text-gray-800">Consumo de IA de {ia.mes}</h3>
-        <span className="text-xs text-gray-500">Bot de WhatsApp + Agente IA · costo estimado</span>
+    <div className={`rounded-xl border p-4 ${!ia.permitido ? 'border-red-200 bg-red-50' : 'border-gray-200 bg-white'}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-gray-800">Respuestas de IA de {ia.mes}: {fmt(ia.usadas)} de {fmt(ia.cupo)}</h3>
+        <button onClick={onVer} className="text-sm text-blue-600 hover:underline">{ia.permitido ? 'Ver detalle' : 'Pedir más respuestas'}</button>
       </div>
-      <div className="mt-2 flex flex-wrap gap-6 text-sm">
-        <div><div className="text-gray-500 text-xs">Gastado</div><div className="font-semibold text-gray-900">US$ {ia.gastado_usd.toFixed(2)}{ia.tope_usd ? ` de ${ia.tope_usd}` : ''}</div></div>
-        <div><div className="text-gray-500 text-xs">Tokens</div><div className="font-semibold text-gray-900">{fmt(tokens)}</div></div>
-        <div><div className="text-gray-500 text-xs">Respuestas</div><div className="font-semibold text-gray-900">{fmt(ia.llamadas)}</div></div>
+      <div className="mt-2 h-2 rounded-full bg-gray-100 overflow-hidden">
+        <div className={`h-full ${color}`} style={{ width: `${Math.min(100, ia.porcentaje)}%` }} />
       </div>
-      {ia.tope_usd && (
-        <div className="mt-3 h-2 rounded-full bg-gray-100 overflow-hidden">
-          <div className={`h-full ${ia.bloqueado ? 'bg-red-500' : (ia.porcentaje || 0) > 80 ? 'bg-amber-500' : 'bg-green-500'}`} style={{ width: `${ia.porcentaje || 0}%` }} />
-        </div>
-      )}
-      {ia.bloqueado && <p className="mt-2 text-sm text-red-700">Llegaste al tope del mes: la IA queda pausada hasta el mes que viene. Para ampliarlo, hablá con PymeAtenta.</p>}
+      {!ia.permitido && <p className="mt-2 text-sm text-red-700">La IA está en pausa: el bot pasa cada conversación a una persona del equipo.</p>}
     </div>
   );
 }

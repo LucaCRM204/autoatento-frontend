@@ -11,9 +11,12 @@ import { ir } from './nav';
 import ListaAuditoria from './ListaAuditoria';
 import AltaTenant from './AltaTenant';
 import TenantDetalle from './TenantDetalle';
+import IA from './IA';
+import Avisos from './Avisos';
+import { useAvisosNuevos } from './avisosNuevos';
 
 // ---------- mini router (pushState) ----------
-type Ruta = { vista: 'tenants' } | { vista: 'nuevo' } | { vista: 'tenant'; id: number; tab?: string } | { vista: 'uso' } | { vista: 'auditoria' };
+type Ruta = { vista: 'tenants' } | { vista: 'nuevo' } | { vista: 'tenant'; id: number; tab?: string } | { vista: 'uso' } | { vista: 'auditoria' } | { vista: 'ia' } | { vista: 'avisos' };
 
 function leerRuta(): Ruta {
   const p = window.location.pathname.replace(/^\/superadmin\/?/, '').split('/').filter(Boolean);
@@ -21,6 +24,8 @@ function leerRuta(): Ruta {
   if (p[0] === 't' && Number(p[1])) return { vista: 'tenant', id: Number(p[1]), tab: p[2] };
   if (p[0] === 'uso') return { vista: 'uso' };
   if (p[0] === 'auditoria') return { vista: 'auditoria' };
+  if (p[0] === 'ia') return { vista: 'ia' };
+  if (p[0] === 'avisos') return { vista: 'avisos' };
   return { vista: 'tenants' };
 }
 
@@ -54,10 +59,15 @@ export default function SuperAdminApp() {
   }, [logueado]);
 
   if (!logueado) return <Login onOk={() => setLogueado(true)} />;
+  return <Panel ruta={ruta} yo={yo} salir={() => { sesion.clear(); setLogueado(false); }} />;
+}
 
-  const salir = () => { sesion.clear(); setLogueado(false); };
+function Panel({ ruta, yo, salir }: { ruta: Ruta; yo: { email: string } | null; salir: () => void }) {
+  const nuevos = useAvisosNuevos();
   const nav = [
     { path: '', label: 'Tenants', activo: ruta.vista === 'tenants' || ruta.vista === 'tenant' || ruta.vista === 'nuevo' },
+    { path: '/ia', label: 'IA', activo: ruta.vista === 'ia' },
+    { path: '/avisos', label: 'Avisos', activo: ruta.vista === 'avisos', badge: nuevos },
     { path: '/uso', label: 'Uso y facturación', activo: ruta.vista === 'uso' },
     { path: '/auditoria', label: 'Auditoría', activo: ruta.vista === 'auditoria' },
   ];
@@ -81,6 +91,7 @@ export default function SuperAdminApp() {
             <button key={n.label} onClick={() => ir(n.path)}
               className={`px-3 py-2 text-sm whitespace-nowrap border-b-2 ${n.activo ? 'border-acento text-gray-900 font-medium' : 'border-transparent text-gray-600 hover:text-gray-900'}`}>
               {n.label}
+              {!!n.badge && <span className="ml-1.5 inline-flex min-w-5 h-5 px-1.5 items-center justify-center rounded-full bg-red-600 text-white text-xs font-semibold" aria-label={`${n.badge} sin resolver`}>{n.badge}</span>}
             </button>
           ))}
         </nav>
@@ -92,6 +103,8 @@ export default function SuperAdminApp() {
         {ruta.vista === 'tenant' && <TenantDetalle id={ruta.id} tab={ruta.tab} />}
         {ruta.vista === 'uso' && <Uso />}
         {ruta.vista === 'auditoria' && <Auditoria />}
+        {ruta.vista === 'ia' && <IA />}
+        {ruta.vista === 'avisos' && <Avisos />}
       </main>
       <Toasts />
     </div>

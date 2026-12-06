@@ -28,6 +28,8 @@ type Config = {
   whatsapp_automatico: boolean;
   max_acciones_corrida: number;
   instrucciones_extra: string;
+  /** La IA del tenant está apagada desde el panel de PymeAtenta. */
+  apagada_por_plataforma?: boolean;
 };
 
 type Status = {
@@ -98,7 +100,7 @@ type Evidencia = {
 };
 
 const MODOS: { key: Modo; label: string; detalle: string }[] = [
-  { key: 'off', label: 'Apagado', detalle: 'No analiza ni propone nada.' },
+  { key: 'off', label: 'Apagado', detalle: 'No analiza ni propone nada. Elegí sombra o automático para que empiece a trabajar.' },
   { key: 'shadow', label: 'Sombra', detalle: 'Analiza todo y propone. Nada se ejecuta sin aprobación.' },
   { key: 'auto', label: 'Automático', detalle: 'Notas, recordatorios y avisos se hacen solos. Lo marcado abajo pide aprobación.' },
 ];
@@ -261,7 +263,9 @@ export default function AgentInbox({ currentUser, onAbrirLead }: Props) {
             <div>
               <h1 className="text-xl font-semibold text-slate-900">Agente IA</h1>
               <p className="text-sm text-slate-500">
-                Modo {modoActual?.label.toLowerCase()}. {modoActual?.detalle}
+                {status?.config.apagada_por_plataforma
+                  ? 'La IA de tu cuenta está pausada. Escribinos a PymeAtenta para volver a activarla.'
+                  : <>Modo {modoActual?.label.toLowerCase()}. {modoActual?.detalle}</>}
               </p>
               <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
                 <span className="inline-flex items-center gap-1">
@@ -272,7 +276,7 @@ export default function AgentInbox({ currentUser, onAbrirLead }: Props) {
                 {!status?.api_key && (
                   <span className="inline-flex items-center gap-1 text-red-600">
                     <AlertTriangle size={12} />
-                    Falta {status?.api_key_var ?? 'la API key'} en Railway
+                    La IA todavía no está configurada para tu cuenta: escribinos a PymeAtenta
                   </span>
                 )}
               </div>
@@ -597,8 +601,12 @@ function Ajustes({ config, onGuardado }: { config: Config; onGuardado: (msg: str
     setGuardando(true);
     setErr(null);
     try {
+      // 'off' no lo elige el dueño (lo decide PymeAtenta): si está apagado, se guardan los demás ajustes
+      const { mode, apagada_por_plataforma: _p, ...resto } = f;
+      void _p;
       await api.put('/agent/config', {
-        ...f,
+        ...resto,
+        ...(mode !== 'off' ? { mode } : {}),
         dias_laborales: f.dias_laborales.join(','),
         tools_con_aprobacion: f.tools_con_aprobacion.join(','),
       });
@@ -630,8 +638,11 @@ function Ajustes({ config, onGuardado }: { config: Config; onGuardado: (msg: str
     <div className="max-w-3xl space-y-7">
       <fieldset>
         <legend className="text-sm font-semibold text-slate-900">Modo</legend>
-        <div className="mt-2 grid gap-2 sm:grid-cols-3">
-          {MODOS.map((m) => (
+        {config.apagada_por_plataforma && (
+          <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">La IA de tu cuenta está pausada por PymeAtenta. El modo que elijas se aplica cuando se reactive.</p>
+        )}
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          {MODOS.filter((m) => m.key !== 'off').map((m) => (
             <button
               key={m.key}
               type="button"

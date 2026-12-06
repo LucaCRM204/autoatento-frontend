@@ -4,11 +4,12 @@ import { sa, errorDe, MODULOS, SECRETOS, useConfigPanel, type Tenant, type Event
 import { Button, Card, EstadoBadge, Field, Input, Select, Textarea, Aviso, Confirmar, fecha, lista, toast } from './ui';
 import { ir } from './nav';
 import ListaAuditoria from './ListaAuditoria';
+import TenantIA from './TenantIA';
 import { API_BASE } from '../tenant/store';
 import { mostrarLinkCopiable, AYUDA_INVITACION } from '../components/mostrarLink';
 
 const TABS = [
-  ['resumen', 'Resumen'], ['general', 'General'], ['branding', 'Branding'], ['modulos', 'Módulos'],
+  ['resumen', 'Resumen'], ['general', 'General'], ['branding', 'Branding'], ['modulos', 'Módulos'], ['ia', 'IA'],
   ['config', 'Configuración'], ['secretos', 'Secretos'], ['base', 'Base y migraciones'], ['uso', 'Uso'], ['auditoria', 'Auditoría'],
 ] as const;
 
@@ -65,6 +66,7 @@ export default function TenantDetalle({ id, tab = 'resumen' }: { id: number; tab
       {activo === 'general' && <General t={t} guardar={guardar} />}
       {activo === 'branding' && <Branding t={t} guardar={guardar} />}
       {activo === 'modulos' && <Modulos t={t} guardar={guardar} />}
+      {activo === 'ia' && <TenantIA t={t} />}
       {activo === 'config' && <Config t={t} guardar={guardar} />}
       {activo === 'secretos' && <Secretos t={t} guardar={guardar} />}
       {activo === 'base' && <Base t={t} guardar={guardar} />}
@@ -304,7 +306,6 @@ function Config({ t, guardar }: Props) {
   const [f, setF] = useState({
     timezone: c.timezone || '', pais: c.pais || '', prefijo_telefonico: c.prefijo_telefonico || '', moneda: c.moneda || '',
     marcas: (c.marcas || []).join(', '), marca_default: c.marca_default || '', wa_bot_url: c.wa_bot_url || '',
-    agent_provider: c.agent_provider || '', agent_model: c.agent_model || '',
     dist_excluidos: Array.isArray(c.dist_excluidos) ? c.dist_excluidos.join(', ') : (c.dist_excluidos || ''),
     sheet_fuentes: c.sheet_fuentes ? JSON.stringify(c.sheet_fuentes, null, 2) : '',
     ia_tope_usd: c.ia_tope_usd !== undefined && c.ia_tope_usd !== null ? String(c.ia_tope_usd) : '',
@@ -326,7 +327,7 @@ function Config({ t, guardar }: Props) {
         timezone: vacio(f.timezone), pais: vacio(f.pais), prefijo_telefonico: vacio(f.prefijo_telefonico), moneda: vacio(f.moneda),
         marcas: marcas.length ? marcas : null,
         marca_default: marcas.length ? (marcas.includes(f.marca_default) ? f.marca_default : marcas[0]) : null,
-        wa_bot_url: vacio(f.wa_bot_url), agent_provider: vacio(f.agent_provider), agent_model: vacio(f.agent_model),
+        wa_bot_url: vacio(f.wa_bot_url),
         dist_excluidos: lista(f.dist_excluidos).length ? lista(f.dist_excluidos).map(Number) : null,
         sheet_fuentes: sheet,
         ia_tope_usd: f.ia_tope_usd.trim() ? Number(f.ia_tope_usd) : null,
@@ -349,11 +350,7 @@ function Config({ t, guardar }: Props) {
           </Select>
         </Field>
         <div className="sm:col-span-2"><Field label="URL del bot de WhatsApp"><Input value={f.wa_bot_url} onChange={(e) => set('wa_bot_url', e.target.value)} placeholder="https://…" /></Field></div>
-        <Field label="Proveedor del agente IA" ayuda="Vacío = según la key cargada o el global">
-          <Select value={f.agent_provider} onChange={(e) => set('agent_provider', e.target.value)}><option value="">Automático</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option></Select>
-        </Field>
-        <Field label="Modelo del agente" ayuda="Vacío = default"><Input value={f.agent_model} onChange={(e) => set('agent_model', e.target.value)} /></Field>
-        <Field label="Tope de IA por mes (USD)" ayuda="Bot + agente. Al llegar, la IA se pausa hasta el mes siguiente. Vacío = IA_TOPE_USD_DEFAULT; 0 = sin tope">
+        <Field label="Tope de seguridad de IA por mes (USD)" ayuda="Además del cupo de respuestas (pestaña IA). Vacío = IA_TOPE_USD_DEFAULT; 0 = sin tope">
           <Input type="number" min="0" step="1" value={f.ia_tope_usd} onChange={(e) => set('ia_tope_usd', e.target.value)} />
         </Field>
         <Field label="Usuarios excluidos del reparto" ayuda="Ids separados por coma"><Input value={f.dist_excluidos} onChange={(e) => set('dist_excluidos', e.target.value)} /></Field>

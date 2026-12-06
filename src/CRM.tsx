@@ -115,6 +115,40 @@ const botConfig: Record<string, { targetTeam: number | null; label: string }> = 
 // config.wa_bot_url) vía useTenant() dentro de CRM.
 
 
+const PARA_ATENDER = '__atender';
+
+const MOTIVO_ATENDER: Record<string, string> = {
+  cupo: 'Se agotaron las respuestas de IA del mes',
+  apagada: 'La IA está en pausa',
+  tope_global: 'La IA está en pausa',
+  tope_usd: 'Se alcanzó el tope de IA del mes',
+  pedido_bot: 'El bot lo derivó a una persona',
+  pedido_cliente: 'El cliente pidió hablar con una persona',
+};
+
+/** Marca "Para atender": el bot derivó el lead a una persona. Tocarla lo marca como atendido. */
+function ParaAtender({ lead, onAtendido }: { lead: LeadRow; onAtendido: (l: LeadRow) => Promise<void> }) {
+  const [ocupado, setOcupado] = useState(false);
+  if (!lead.atender) return null;
+  const motivo = (lead.atender.motivo && MOTIVO_ATENDER[lead.atender.motivo]) || 'El bot lo derivó a una persona';
+  return (
+    <button
+      type="button"
+      disabled={ocupado}
+      onClick={async (e) => {
+        e.stopPropagation();
+        if (!confirm(`${motivo}.\n\n¿Ya le escribiste? Se saca la marca "Para atender".`)) return;
+        setOcupado(true);
+        try { await onAtendido(lead); } finally { setOcupado(false); }
+      }}
+      title={`${motivo}. Tocá para marcarlo como atendido.`}
+      className="mt-1 inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800 hover:bg-red-200 disabled:opacity-50"
+    >
+      {ocupado ? 'Guardando…' : 'Para atender'}
+    </button>
+  );
+}
+
 type LeadRow = {
   id: number;
   nombre: string;
@@ -127,6 +161,8 @@ type LeadRow = {
   fecha?: string;
   estado: keyof typeof estados;
   etiqueta?: string | null; // caliente / tibio / frío (config del rubro)
+  /** El bot lo derivó a una persona (cupo de IA agotado, IA en pausa o pedido del cliente). */
+  atender?: { motivo: string | null; desde: string | null } | null;
   campos?: Record<string, unknown> | null; // campos personalizados del rubro
   vendedor: number | null;
   notas?: string;
@@ -501,6 +537,7 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
     notas: L.notas || "",
     fuente: (L.fuente || "otro") as LeadRow["fuente"],
     etiqueta: L.etiqueta ?? null,
+        atender: Number(L.atender_humano) === 1 ? { motivo: L.atender_motivo ?? null, desde: L.atender_desde ?? null } : null,
     campos: parseCampos(L.campos),
     historial: L.historial || [],
     created_by: L.created_by || null,
@@ -585,6 +622,7 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
         notas: L.notas || "",
         fuente: (L.fuente || "otro") as LeadRow["fuente"],
         etiqueta: L.etiqueta ?? null,
+        atender: Number(L.atender_humano) === 1 ? { motivo: L.atender_motivo ?? null, desde: L.atender_desde ?? null } : null,
         campos: parseCampos(L.campos),
         historial: L.historial || [],
         created_by: L.created_by || null,
@@ -1004,7 +1042,9 @@ const getFilteredAndSearchedLeads = () => {
     if (selectedVendedorFilter) {
       filteredLeads = filteredLeads.filter((l) => l.vendedor === selectedVendedorFilter);
     }
-    if (selectedEstadoFilter) {
+    if (selectedEstadoFilter === PARA_ATENDER) {
+      filteredLeads = filteredLeads.filter((l) => !!l.atender);
+    } else if (selectedEstadoFilter) {
       filteredLeads = filteredLeads.filter((l) => l.estado === selectedEstadoFilter);
     }
     if (selectedFuenteFilter) {
@@ -2089,6 +2129,16 @@ const getDashboardStats = (teamFilter?: string) => {
     }
   };
 
+  /** Saca la marca "Para atender" que puso el bot al derivar el lead. */
+  const marcarAtendido = async (lead: LeadRow) => {
+    try {
+      await api.put(`/leads/${lead.id}`, { atender_humano: false });
+      setLeads((prev) => prev.map((l) => (l.id === lead.id ? { ...l, atender: null } : l)));
+    } catch (e: any) {
+      alert(e?.response?.data?.error || 'No se pudo marcar como atendido, probá de nuevo');
+    }
+  };
+
   // ===== Acciones de Leads (API) =====
   const mapLeadFromApi = (L: any): LeadRow => ({
   id: L.id,
@@ -2104,6 +2154,7 @@ const getDashboardStats = (teamFilter?: string) => {
   notas: L.notas || "",
   fuente: (L.fuente || "otro") as LeadRow["fuente"],
   etiqueta: L.etiqueta ?? null,
+        atender: Number(L.atender_humano) === 1 ? { motivo: L.atender_motivo ?? null, desde: L.atender_desde ?? null } : null,
   campos: parseCampos(L.campos),
   historial: L.historial || [],
   created_by: L.created_by || null,
@@ -3411,6 +3462,7 @@ const getProgresoMes = (vendedor_id: number) => {
                         <div className="font-medium text-gray-900">
                           {lead.nombre}
                         </div>
+                        <ParaAtender lead={lead} onAtendido={marcarAtendido} />
                       </td>
                       <td className="px-4 py-2">
                         <div className="flex items-center space-x-1">
@@ -3895,6 +3947,7 @@ const getProgresoMes = (vendedor_id: number) => {
                 className="w-full px-2 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm"
               >
                 <option value="">Todos</option>
+                <option value={PARA_ATENDER}>Para atender (derivados por el bot)</option>
                 {Object.entries(estados).map(([key, estado]) => (
                   <option key={key} value={key}>{estado.label}</option>
                 ))}
@@ -4180,6 +4233,7 @@ const getProgresoMes = (vendedor_id: number) => {
                     )}
                     <td className="px-4 py-4">
                       <div className="font-medium text-gray-900">{lead.nombre}</div>
+                      <ParaAtender lead={lead} onAtendido={marcarAtendido} />
                       {lead.created_by && (
                         <div className="text-xs text-gray-500">
                           Creado por: {userById.get(lead.created_by)?.name || 'Usuario eliminado'}
