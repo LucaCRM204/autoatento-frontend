@@ -59,7 +59,7 @@ export function useRealtime(options: UseRealtimeOptions = {}) {
       console.error('🔌 Socket error:', err.message);
     });
 
-    // El panel de AutoAtento suspendió o dio de baja la cuenta
+    // El panel de PymeAtenta suspendió o dio de baja la cuenta
     newSocket.on('tenant:estado', (data: { estado: string; mensaje?: string }) => {
       if (data?.estado !== 'activo') avisarSuspendido(data?.mensaje);
     });

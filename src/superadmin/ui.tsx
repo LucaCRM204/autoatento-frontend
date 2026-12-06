@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode, type ButtonHTMLAttributes, type In
 
 export function Button({ variante = 'primario', className = '', ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variante?: 'primario' | 'secundario' | 'peligro' | 'fantasma' }) {
   const estilos = {
-    primario: 'bg-slate-900 text-white hover:bg-slate-700',
+    primario: 'bg-acento text-white hover:bg-acento-hover',
     secundario: 'bg-white text-slate-800 border border-slate-300 hover:bg-slate-50',
     peligro: 'bg-red-600 text-white hover:bg-red-700',
     fantasma: 'text-slate-600 hover:bg-slate-100',
@@ -60,7 +60,7 @@ export function Aviso({ tipo = 'info', children }: { tipo?: 'info' | 'error' | '
 }
 
 /** Toast simple: toast('Guardado') desde cualquier lado. */
-const EVENTO_TOAST = 'autoatento:toast';
+const EVENTO_TOAST = 'pymeatenta:toast';
 export function toast(mensaje: string, tipo: 'ok' | 'error' = 'ok') {
   window.dispatchEvent(new CustomEvent(EVENTO_TOAST, { detail: { mensaje, tipo } }));
 }

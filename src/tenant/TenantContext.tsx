@@ -1,7 +1,7 @@
 /**
  * TenantProvider: resuelve el tenant al cargar la app.
  *
- *   - Subdominio (demo-norte.autoatento.com.ar) o
+ *   - Subdominio (demo-norte.pymeatenta.com.ar) o
  *     dominio propio del cliente (crm.cliente.com.ar) -> GET /api/public/tenant?host=<hostname>
  *     (el backend resuelve <slug>.<BASE_DOMAIN> solo, sin cargarlo en "dominios")
  *   - localhost / 127.0.0.1 (desarrollo)          -> ?tenant=<slug> en la URL o VITE_DEV_TENANT
@@ -26,7 +26,7 @@ interface TenantContextValue {
   tenant: TenantInfo;
   /** ¿Está prendido el módulo? */
   modulo: (m: Modulo) => boolean;
-  /** Nombre visible (branding), con fallback a AutoAtento. */
+  /** Nombre visible (branding), con fallback a PymeAtenta. */
   nombreMarca: string;
 }
 
@@ -65,11 +65,11 @@ function capturarImpersonacion() {
 }
 
 function aplicarBranding(t: TenantInfo) {
-  const nombre = t.branding?.nombre || 'AutoAtento';
+  const nombre = t.branding?.nombre || 'PymeAtenta';
   document.title = `${nombre} · CRM`;
   const color = t.branding?.color_primario || DEFAULT_COLOR;
   document.documentElement.style.setProperty('--color-primario', color);
-  const icono = t.branding?.favicon_url || t.branding?.logo_url || '/autoatento.svg';
+  const icono = t.branding?.favicon_url || t.branding?.logo_url || '/pymeatenta.svg';
   let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if (!link) {
     link = document.createElement('link');
@@ -78,7 +78,7 @@ function aplicarBranding(t: TenantInfo) {
   }
   link.href = icono;
   link.removeAttribute('type');
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#ffffff');
 }
 
 type Estado =
@@ -144,7 +144,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     return {
       tenant: t,
       modulo: (m) => !!t.modulos?.[m],
-      nombreMarca: t.branding?.nombre || t.nombre || 'AutoAtento',
+      nombreMarca: t.branding?.nombre || t.nombre || 'PymeAtenta',
     };
   }, [estado]);
 
@@ -154,7 +154,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
   if (estado.tipo === 'suspendido') {
     return (
       <Pantalla tenant={estado.tenant} titulo="Cuenta suspendida"
-        texto={estado.mensaje || 'Esta cuenta está suspendida. Contactá a AutoAtento para reactivarla.'} />
+        texto={estado.mensaje || 'Esta cuenta está suspendida. Contactá a PymeAtenta para reactivarla.'} />
     );
   }
   return (
@@ -165,7 +165,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** Aviso fijo cuando se entró como owner desde el panel de AutoAtento. */
+/** Aviso fijo cuando se entró como owner desde el panel de PymeAtenta. */
 function BannerSoporte() {
   const [imp, setImp] = useState<string | null>(null);
   useEffect(() => {
@@ -185,7 +185,7 @@ function BannerSoporte() {
   if (!imp) return null;
   return (
     <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-[9999] bg-amber-500 text-white text-xs sm:text-sm px-4 py-2 rounded-full shadow-lg">
-      Modo soporte: entraste como owner desde AutoAtento ({imp})
+      Modo soporte: entraste como owner desde PymeAtenta ({imp})
     </div>
   );
 }

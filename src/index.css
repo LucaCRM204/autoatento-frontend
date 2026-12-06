@@ -2,7 +2,28 @@
 @tailwind components;
 @tailwind utilities;
 
+/* PymeAtenta: siempre modo claro */
 :root {
-  /* Lo pisa TenantProvider con branding.color_primario del tenant */
-  --color-primario: #2563eb;
+  color-scheme: light;
+  /* Lo pisa TenantProvider si el tenant tiene branding.color_primario */
+  --color-primario: #ff4f00;
+  --pa-fondo: #eef0f2;
+  --pa-superficie: #ffffff;
+  --pa-texto: #0d0e10;
+  --pa-texto-secundario: #555960;
+  --pa-borde: #d3d6db;
+  --pa-acento: #ff4f00;
+  --pa-acento-hover: #c23c00;
+}
+
+html,
+body {
+  background: var(--pa-fondo);
+  color: var(--pa-texto);
+  font-family: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: inherit;
 }

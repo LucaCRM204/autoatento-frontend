@@ -19,10 +19,10 @@ export function UserPresencePanel({ onlineUsers, allUsers, currentUserRole }: Us
   const offlineUsersList = allUsers.filter(u => !onlineUsers.includes(u.id) && u.role === 'vendedor');
 
   return (
-    <div className="bg-slate-800 rounded-lg p-3">
+    <div className="bg-gray-50 border border-borde rounded-lg p-3">
       <button
         onClick={() => setIsExpanded(!isExpanded)}
-        className="w-full flex items-center justify-between text-sm text-gray-300 hover:text-white"
+        className="w-full flex items-center justify-between text-sm text-gray-700 hover:text-gray-900"
       >
         <div className="flex items-center gap-2">
           <Users size={16} />
@@ -46,7 +46,7 @@ export function UserPresencePanel({ onlineUsers, allUsers, currentUserRole }: Us
                 {onlineUsersList.map(user => (
                   <div key={user.id} className="flex items-center gap-2 text-sm">
                     <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
-                    <span className="text-gray-300">{user.name}</span>
+                    <span className="text-gray-800">{user.name}</span>
                     <span className="text-xs text-gray-500">({user.role})</span>
                   </div>
                 ))}
@@ -56,13 +56,13 @@ export function UserPresencePanel({ onlineUsers, allUsers, currentUserRole }: Us
 
           {/* Offline vendedores */}
           {offlineUsersList.length > 0 && (
-            <div className="mt-2 pt-2 border-t border-slate-700">
+            <div className="mt-2 pt-2 border-t border-borde">
               <p className="text-xs text-gray-500 mb-1">Vendedores desconectados</p>
               <div className="space-y-1">
                 {offlineUsersList.slice(0, 5).map(user => (
                   <div key={user.id} className="flex items-center gap-2 text-sm">
                     <div className="w-2 h-2 bg-gray-500 rounded-full" />
-                    <span className="text-gray-400">{user.name}</span>
+                    <span className="text-gray-600">{user.name}</span>
                   </div>
                 ))}
                 {offlineUsersList.length > 5 && (

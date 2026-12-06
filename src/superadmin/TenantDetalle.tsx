@@ -209,17 +209,17 @@ function Branding({ t, guardar }: Props) {
         <Guardar onClick={() => guardar({ branding: b })} />
       </Card>
       <Card titulo="Vista previa (login)">
-        <div className="rounded-xl p-6 flex items-center justify-center" style={{ background: `linear-gradient(135deg, ${b.color_primario}, #0f172a)` }}>
+        <div className="rounded-xl p-6 flex items-center justify-center" style={{ background: `#eef0f2` }}>
           <div className="bg-white rounded-xl p-5 w-full max-w-xs text-center">
             <div className="flex items-center justify-center gap-3 mb-4">
               {b.logo_url
                 ? <img src={b.logo_url} alt="" className="h-10 object-contain" />
                 : <div className="h-10 w-10 rounded-lg text-white font-bold flex items-center justify-center" style={{ background: b.color_primario }}>{(b.nombre || 'A').slice(0, 2).toUpperCase()}</div>}
-              <div className="text-left"><div className="font-bold text-slate-800">{b.nombre || 'AutoAtento'}</div><div className="text-xs text-slate-500">CRM</div></div>
+              <div className="text-left"><div className="font-bold text-slate-800">{b.nombre || 'PymeAtenta'}</div><div className="text-xs text-slate-500">CRM</div></div>
             </div>
             <div className="h-8 rounded bg-slate-100 mb-2" /><div className="h-8 rounded bg-slate-100 mb-3" />
             <div className="h-9 rounded text-white text-sm flex items-center justify-center" style={{ background: b.color_primario }}>Iniciar sesión</div>
-            <p className="text-[10px] text-slate-400 mt-4">Powered by <b>AutoAtento</b></p>
+            <p className="text-[10px] text-slate-500 mt-4">con tecnología de <b>PymeAtenta</b></p>
           </div>
         </div>
       </Card>

@@ -54,7 +54,7 @@ interface Props {
   title?: string;
 }
 
-export default function WhatsAppAdminFiat({ botApiUrl, title = 'WhatsApp Admin — Fiat' }: Props) {
+export default function WhatsAppAdmin({ botApiUrl, title = 'WhatsApp Admin' }: Props) {
   const [pw, setPw] = useState('');
   const [authed, setAuthed] = useState(false);
   const [loginErr, setLoginErr] = useState(false);

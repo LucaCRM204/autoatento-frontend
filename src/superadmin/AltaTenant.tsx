@@ -92,10 +92,10 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
       <Card titulo="Datos">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Nombre visible">
-            <Input value={nombre} required onChange={(e) => { setNombre(e.target.value); if (!slugTocado) setSlug(aSlug(e.target.value)); }} placeholder="Auto del Sol Fiat" />
+            <Input value={nombre} required onChange={(e) => { setNombre(e.target.value); if (!slugTocado) setSlug(aSlug(e.target.value)); }} placeholder="Inmobiliaria del Centro" />
           </Field>
           <Field label="Slug" ayuda="Minúsculas, números y guiones. Es el subdominio del CRM y va en los webhooks: /api/t/<slug>/...">
-            <Input value={slug} required aria-invalid={!!errorSlug} onChange={(e) => { setSlug(e.target.value.toLowerCase()); setSlugTocado(true); }} placeholder="fiat-autodelsol" />
+            <Input value={slug} required aria-invalid={!!errorSlug} onChange={(e) => { setSlug(e.target.value.toLowerCase()); setSlugTocado(true); }} placeholder="inmobiliaria-centro" />
             {errorSlug && <span className="block text-xs text-red-600 mt-1">{errorSlug}</span>}
           </Field>
           <div className="sm:col-span-2 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-sm">

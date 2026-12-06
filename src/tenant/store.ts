@@ -35,7 +35,7 @@ export const API_BASE: string = (import.meta.env.VITE_API_URL || 'http://localho
 /** Raíz del backend (para Socket.io, que no va bajo /api). */
 export const BACKEND_ROOT: string = API_BASE.replace(/\/api$/, '');
 
-export const DEFAULT_COLOR = '#2563eb';
+export const DEFAULT_COLOR = '#ff4f00';
 
 let actual: TenantInfo | null = null;
 
@@ -67,7 +67,7 @@ export function apiUrl(path: string): string {
 }
 
 /** Avisos globales: la app escucha estos eventos (ver TenantContext). */
-export const EVENTO_SUSPENDIDO = 'autoatento:tenant-suspendido';
+export const EVENTO_SUSPENDIDO = 'pymeatenta:tenant-suspendido';
 export function avisarSuspendido(mensaje?: string) {
   window.dispatchEvent(new CustomEvent(EVENTO_SUSPENDIDO, { detail: { mensaje } }));
 }

@@ -4,7 +4,7 @@ import axios, { AxiosError } from 'axios';
 import { API_BASE } from '../tenant/store';
 
 const TOKEN_KEY = 'aa_superadmin_token';
-export const EVENTO_SALIR = 'autoatento:superadmin-salir';
+export const EVENTO_SALIR = 'pymeatenta:superadmin-salir';
 
 export const sa = axios.create({ baseURL: `${API_BASE}/superadmin`, timeout: 120000 });
 
@@ -39,7 +39,7 @@ export function errorDe(e: unknown): string {
 
 // ---------- config del panel (subdominios) ----------
 export interface ConfigPanel {
-  /** BASE_DOMAIN del backend (ej. autoatento.com.ar), o null si no está configurado. */
+  /** BASE_DOMAIN del backend (ej. pymeatenta.com.ar), o null si no está configurado. */
   base_domain: string | null;
   slugs_reservados: string[];
 }
@@ -62,7 +62,7 @@ export function problemaSlug(slug: string, reservados: string[] = []): string | 
     return 'Solo minúsculas, números y guiones (máx. 60), sin guion al principio ni al final';
   }
   if (slug.includes('--')) return 'No puede tener dos guiones seguidos';
-  if (reservados.includes(slug)) return `"${slug}" está reservado para AutoAtento`;
+  if (reservados.includes(slug)) return `"${slug}" está reservado para PymeAtenta`;
   return null;
 }
 

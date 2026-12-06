@@ -1,6 +1,6 @@
 ﻿// src/App.tsx
 // Un solo frontend para todos los clientes:
-//   /superadmin  -> panel de AutoAtento (sin tenant)
+//   /superadmin  -> panel de PymeAtenta (sin tenant)
 //   resto        -> CRM del tenant que corresponde al dominio (TenantProvider)
 import { lazy, Suspense } from "react";
 import CRM from "./CRM";

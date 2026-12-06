@@ -31,7 +31,7 @@ import {
 import { api } from "./api";
 import { useTenant } from "./tenant/TenantContext";
 import { BrandMark, PoweredBy } from "./tenant/branding";
-import WhatsAppAdminFiat from "./components/WhatsAppAdminFiat";
+import WhatsAppAdmin from "./components/WhatsAppAdmin";
 import {
   listUsers,
   createUser as apiCreateUser,
@@ -649,7 +649,7 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
   }
 };
 
-// "Entrar como owner" desde el panel de AutoAtento: TenantProvider deja la
+// "Entrar como owner" desde el panel de PymeAtenta: TenantProvider deja la
 // sesión en sessionStorage (aa_imp) y acá se inicia como un login normal.
 useEffect(() => {
   const imp = sessionStorage.getItem("aa_imp");
@@ -2669,8 +2669,8 @@ const getProgresoMes = (vendedor_id: number) => {
   // ===== UI: Login =====
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-4" style={{ background: "linear-gradient(135deg, var(--color-primario), #0f172a)" }}>
-        <div className="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-md">
+      <div className="min-h-screen flex items-center justify-center p-4 bg-fondo">
+        <div className="bg-white rounded-2xl border border-borde shadow-sm p-8 w-full max-w-md">
           <div className="text-center mb-8">
             <div className="flex items-center justify-center mb-4">
               <BrandMark tenant={tenant} size={48} />
@@ -2714,12 +2714,12 @@ const getProgresoMes = (vendedor_id: number) => {
                   (document.getElementById("password") as HTMLInputElement).value
                 )
               }
-              className="w-full bg-primario text-white py-3 px-4 rounded-lg font-semibold hover:opacity-90"
+              className="w-full bg-acento text-white py-3 px-4 rounded-lg font-semibold hover:bg-acento-hover transition-colors"
             >
               Iniciar Sesión
             </button>
           </div>
-          <PoweredBy className="text-center mt-8" />
+          <div className="text-center mt-8"><PoweredBy /></div>
         </div>
       </div>
     );
@@ -2729,30 +2729,30 @@ const getProgresoMes = (vendedor_id: number) => {
   return (
     <div className="min-h-screen bg-gray-100 flex">
       {/* Sidebar */}
-      <div className="bg-slate-900 text-white w-64 min-h-screen p-4">
+      <div className="bg-white text-gray-900 border-r border-borde w-64 min-h-screen p-4 flex flex-col">
         <div className="mb-8">
           <div className="flex items-center mb-4">
             <div className="relative">
               <BrandMark tenant={tenant} size={40} />
             </div>
             <div className="ml-3">
-              <h1 className="text-xl font-bold text-white">{nombreMarca}</h1>
-              <p className="text-xs text-gray-400">CRM</p>
+              <h1 className="text-xl font-bold text-gray-900">{nombreMarca}</h1>
+              <p className="text-xs text-gray-600">CRM</p>
             </div>
           </div>
 
-          <div className="text-sm text-gray-300">
+          <div className="text-sm text-gray-700">
             <p>{currentUser?.name || currentUser?.email}</p>
-            <p className="text-blue-300">
+            <p className="text-blue-700">
               {roles[currentUser?.role] || currentUser?.role}
             </p>
             {!currentUser?.active && (
-              <p className="text-red-300 text-xs mt-1">
+              <p className="text-red-600 text-xs mt-1">
                 ⚠️ Usuario desactivado - No recibe leads nuevos
               </p>
             )}
           </div>
-          <div className={`mt-3 flex items-center gap-2 text-xs ${isConnected ? 'text-green-400' : 'text-red-400'}`}>
+          <div className={`mt-3 flex items-center gap-2 text-xs ${isConnected ? 'text-green-700' : 'text-red-600'}`}>
             <div className={`w-2 h-2 rounded-full ${isConnected ? 'bg-green-400 animate-pulse' : 'bg-red-400'}`} />
             {isConnected ? '🟢 En vivo' : '🔴 Desconectado'}
           </div>
@@ -2805,7 +2805,7 @@ const getProgresoMes = (vendedor_id: number) => {
               className={`w-full flex items-center justify-between space-x-3 px-3 py-2 rounded-lg transition-colors ${
                 activeSection === (key as any)
                   ? "bg-primario text-white"
-                  : "text-gray-300 hover:bg-slate-800"
+                  : "text-gray-700 hover:bg-gray-100"
               }`}
             >
               <div className="flex items-center space-x-3">
@@ -2828,7 +2828,7 @@ const getProgresoMes = (vendedor_id: number) => {
         )}
 
 {/* Botón de Cerrar Sesión */}
-        <div className="mt-auto pt-4 border-t border-slate-700">
+        <div className="mt-auto pt-4 border-t border-borde">
           <button
             onClick={async () => {
               try {
@@ -2856,7 +2856,7 @@ const getProgresoMes = (vendedor_id: number) => {
                 window.location.reload();
               }
             }}
-            className="w-full flex items-center space-x-3 px-3 py-2 rounded-lg text-red-300 hover:bg-red-900/20 transition-colors"
+            className="w-full flex items-center space-x-3 px-3 py-2 rounded-lg text-red-600 hover:bg-red-50 transition-colors"
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
@@ -2865,7 +2865,7 @@ const getProgresoMes = (vendedor_id: number) => {
             </svg>
             <span>Cerrar Sesión</span>
           </button>
-          <PoweredBy oscuro className="px-3 mt-4" />
+          <PoweredBy className="px-3 mt-4" />
         </div>
       </div>
      
@@ -6339,7 +6339,7 @@ const getProgresoMes = (vendedor_id: number) => {
     {/* WhatsApp Admin */}
 {activeSection === "whatsapp_admin" && modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(currentUser?.role)) && (
   <div className="space-y-6">
-    <WhatsAppAdminFiat
+    <WhatsAppAdmin
       botApiUrl={WHATSAPP_BOT_URL}
       title={`WhatsApp Admin — ${nombreMarca}`}
     />

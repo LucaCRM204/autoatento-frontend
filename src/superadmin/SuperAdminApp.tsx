@@ -1,5 +1,5 @@
 /**
- * Panel superadmin de AutoAtento (/superadmin).
+ * Panel superadmin de PymeAtenta (/superadmin).
  * Login propio, lista de tenants con estado y uso del mes, alta (schema nuevo o
  * base existente), edición, suspender/reactivar/baja, migrar, entrar como owner,
  * uso para facturar y auditoría. Usa /api/superadmin/* (sin tenant).
@@ -41,8 +41,8 @@ export default function SuperAdminApp() {
   const ruta = useRuta();
 
   useEffect(() => {
-    document.title = 'AutoAtento · Panel';
-    document.documentElement.style.setProperty('--color-primario', '#0f172a');
+    document.title = 'PymeAtenta · Panel';
+    document.documentElement.style.setProperty('--color-primario', '#ff4f00');
     const salir = () => { setLogueado(false); setYo(null); };
     window.addEventListener(EVENTO_SALIR, salir);
     return () => window.removeEventListener(EVENTO_SALIR, salir);
@@ -63,23 +63,23 @@ export default function SuperAdminApp() {
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="bg-slate-900 text-white sticky top-0 z-30">
+    <div className="min-h-screen bg-fondo">
+      <header className="bg-white text-gray-900 border-b border-borde sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
           <button onClick={() => ir('')} className="flex items-center gap-2 font-semibold">
-            <img src="/autoatento.svg" alt="" className="h-7 w-7" />
-            <span>AutoAtento</span>
-            <span className="hidden sm:inline text-slate-400 font-normal">· Panel</span>
+            <img src="/pymeatenta.svg" alt="" className="h-7 w-7" />
+            <span>PymeAtenta</span>
+            <span className="hidden sm:inline text-gray-600 font-normal">· Panel</span>
           </button>
           <div className="flex items-center gap-3 text-sm">
-            <span className="hidden md:inline text-slate-400">{yo?.email}</span>
-            <button onClick={salir} className="text-slate-300 hover:text-white">Salir</button>
+            <span className="hidden md:inline text-gray-600">{yo?.email}</span>
+            <button onClick={salir} className="text-gray-700 hover:text-gray-900">Salir</button>
           </div>
         </div>
         <nav className="max-w-6xl mx-auto px-2 sm:px-4 flex gap-1 overflow-x-auto">
           {nav.map((n) => (
             <button key={n.label} onClick={() => ir(n.path)}
-              className={`px-3 py-2 text-sm whitespace-nowrap border-b-2 ${n.activo ? 'border-sky-400 text-white' : 'border-transparent text-slate-400 hover:text-white'}`}>
+              className={`px-3 py-2 text-sm whitespace-nowrap border-b-2 ${n.activo ? 'border-acento text-gray-900 font-medium' : 'border-transparent text-gray-600 hover:text-gray-900'}`}>
               {n.label}
             </button>
           ))}
@@ -121,11 +121,11 @@ function Login({ onOk }: { onOk: () => void }) {
   };
 
   return (
-    <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
-      <form onSubmit={enviar} className="bg-white rounded-2xl shadow-2xl p-6 sm:p-8 w-full max-w-sm space-y-5">
+    <div className="min-h-screen bg-fondo flex items-center justify-center p-4">
+      <form onSubmit={enviar} className="bg-white rounded-2xl border border-borde shadow-sm p-6 sm:p-8 w-full max-w-sm space-y-5">
         <div className="text-center">
-          <img src="/autoatento.svg" alt="" className="h-12 w-12 mx-auto mb-3" />
-          <h1 className="text-xl font-bold text-slate-900">AutoAtento</h1>
+          <img src="/pymeatenta.svg" alt="" className="h-12 w-12 mx-auto mb-3" />
+          <h1 className="text-xl font-bold text-slate-900">PymeAtenta</h1>
           <p className="text-sm text-slate-500">Panel de administración</p>
         </div>
         <Field label="Email"><Input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></Field>
@@ -166,7 +166,7 @@ function ListaTenants() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Tenants</h1>
-          <p className="text-sm text-slate-500">Clientes de AutoAtento · uso de {mes || 'este mes'}</p>
+          <p className="text-sm text-slate-500">Clientes de PymeAtenta · uso de {mes || 'este mes'}</p>
         </div>
         <Button onClick={() => ir('/nuevo')}>+ Nuevo tenant</Button>
       </div>
