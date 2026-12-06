@@ -16,7 +16,8 @@ export type Lead = {
 };
 
 export const listLeads = async (): Promise<Lead[]> => {
-  const response = await api.get("/leads");
+  // Con miles de leads la primera carga puede tardar más que el timeout general
+  const response = await api.get("/leads", { timeout: 60000 });
   return response.data.leads || response.data || [];
 };
 

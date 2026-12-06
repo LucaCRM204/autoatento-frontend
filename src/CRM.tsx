@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Socket } from 'socket.io-client';
 import { useRealtime } from "./hooks/useRealtime";
 import { UserPresencePanel } from "./components/UserPresencePanel";
@@ -29,7 +29,11 @@ import {
   Bot,
   SlidersHorizontal,
 } from "lucide-react";
-import { api } from "./api";
+import { api, AVISO_LOGIN } from "./api";
+import { getTenantSlug } from "./tenant/store";
+
+/** localStorage: tenant de la sesión guardada (en el host compartido conviven varios). */
+const SESION_TENANT = "pa_sesion_tenant";
 import { useTenant } from "./tenant/TenantContext";
 import { BrandMark, PoweredBy } from "./tenant/branding";
 import WhatsAppAdmin, { MODELOS_FIAT } from "./components/WhatsAppAdmin";
@@ -396,7 +400,14 @@ export default function CRM() {
   const [activeSection, setActiveSection] = useState<
   "dashboard" | "leads" | "calendar" | "ranking" | "users" | "alerts" | "team" | "presupuestos" | "tareas" | "analytics" | "metas" | "asignar_tareas" | "whatsapp" | "whatsapp_admin" | "agente" | "configuracion"
 >("dashboard");
-  const [loginError, setLoginError] = useState("");
+  // Si la sesión se cerró sola (venció, usuario dado de baja), el login muestra el motivo
+  const [loginError, setLoginError] = useState(() => {
+    const m = sessionStorage.getItem(AVISO_LOGIN);
+    if (m) sessionStorage.removeItem(AVISO_LOGIN);
+    return m || "";
+  });
+  // Error al traer los datos después de entrar (no es un problema de contraseña)
+  const [errorCarga, setErrorCarga] = useState("");
   const [selectedEstado, setSelectedEstado] = useState<string | null>(null);
   const [selectedTeam, setSelectedTeam] = useState<string>("todos");
 
@@ -590,6 +601,7 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
     if (r.data?.ok && r.data?.token) {
       localStorage.setItem("token", r.data.token);
       localStorage.setItem("user", JSON.stringify(r.data.user));
+      localStorage.setItem(SESION_TENANT, getTenantSlug() || "");
 
       api.defaults.headers.common["Authorization"] = `Bearer ${r.data.token}`;
 
@@ -606,7 +618,20 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
       setCurrentUser(u);
       setIsAuthenticated(true);
       setLoginError("");
+      setErrorCarga("");
+      await cargarDatos(u);
+    } else {
+      throw new Error("Respuesta inválida del servidor");
+    }
+  } catch (err: any) {
+    setLoginError(err?.response?.data?.error || (err?.response ? "Email o contraseña incorrectos" : "No hay conexión con el servidor. Revisá internet y probá de nuevo."));
+    setIsAuthenticated(false);
+  }
+};
 
+  // Datos del CRM después de entrar. Si falla, la sesión sigue abierta y se ofrece reintentar.
+  const cargarDatos = async (u: any) => {
+    try {
       const [uu, ll] = await Promise.all([listUsers(), listLeads()]);
       const mappedLeads: LeadRow[] = (ll || []).map((L: any) => ({
         id: L.id,
@@ -630,6 +655,12 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
         notasSinLeer: Number(L.notas_sin_leer) || 0,
       }));
       setUsers(uu || []);
+      // El rol o el equipo pueden haber cambiado desde el último login
+      const fresco = (uu || []).find((x: any) => x.id === u.id);
+      if (fresco) {
+        setCurrentUser((prev: any) => ({ ...prev, ...fresco }));
+        localStorage.setItem("user", JSON.stringify({ ...u, ...fresco }));
+      }
       setLeads(mappedLeads);
       cargarRecordatoriosPendientes();
 
@@ -651,22 +682,28 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
   console.error('Error cargando metas:', error);
 }
 
-      // FIN DEL CÓDIGO AGREGADO
-     // Push notifications deshabilitado - TODO: crear pushService
-      // setTimeout(async () => {
-      //   if ('Notification' in window && Notification.permission === 'default') {
-      //     const activar = window.confirm('¿Activar notificaciones push?');
-      //     if (activar) await pushService.subscribeToPush();
-      //   }
-      // }, 2000);
-    } else {
-      throw new Error("Respuesta inválida del servidor");
+    } catch (err: any) {
+      if (err?.response?.status === 401) return; // el interceptor ya cerró la sesión
+      setErrorCarga(err?.response?.data?.error || "No se pudieron cargar tus datos. Revisá la conexión y tocá Reintentar.");
     }
-  } catch (err: any) {
-    setLoginError(err?.response?.data?.error || "Credenciales incorrectas");
-    setIsAuthenticated(false);
+  };
+
+// Recargar la página no cierra la sesión: si hay token guardado para este tenant, se retoma
+useEffect(() => {
+  if (sessionStorage.getItem("aa_imp")) return;
+  const token = localStorage.getItem("token");
+  const raw = localStorage.getItem("user");
+  if (!token || !raw) return;
+  if ((localStorage.getItem(SESION_TENANT) || "") !== (getTenantSlug() || "")) return;
+  try {
+    const user = JSON.parse(raw);
+    handleLogin(user?.email || "", "", { token, user });
+  } catch {
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
   }
-};
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+}, []);
 
 // "Entrar como owner" desde el panel de PymeAtenta: TenantProvider deja la
 // sesión en sessionStorage (aa_imp) y acá se inicia como un login normal.
@@ -783,7 +820,7 @@ const plantillasWhatsApp: Record<string, { nombre: string; emoji: string; planti
     currentUser && ["owner", "director", "gerente", "supervisor", "vendedor"].includes(currentUser.role);
 
   const canDeleteLeads = () => {
-  const canDelete = currentUser && ["owner", "dueño"].includes(currentUser.role);
+  const canDelete = currentUser && ["owner", "director"].includes(currentUser.role);
   return canDelete;
 };
 
@@ -2952,6 +2989,12 @@ const getProgresoMes = (vendedor_id: number) => {
 
       {/* Main */}
       <div className="flex-1 p-6">
+        {errorCarga && (
+          <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+            <span>{errorCarga}</span>
+            <button onClick={() => { setErrorCarga(""); cargarDatos(currentUser); }} className="rounded-md bg-red-600 px-3 py-1.5 font-medium text-white hover:bg-red-700">Reintentar</button>
+          </div>
+        )}
         {/* Dashboard */}
         {activeSection === "dashboard" && (
           <div className="space-y-6">

@@ -1,5 +1,9 @@
 import axios from 'axios';
 import { API_BASE, getTenantSlug, avisarSuspendido } from './tenant/store';
+import { prefijoTenant } from './tenant/rutas';
+
+/** sessionStorage: motivo por el que se cerró la sesión, para mostrarlo en el login. */
+export const AVISO_LOGIN = 'pa_aviso_login';
 
 // URL base del API: VITE_API_URL (con /api al final), ver .env.example.
 const API_URL = API_BASE;
@@ -43,7 +47,9 @@ api.interceptors.response.use(
       // 401, pero ahí no se recarga: el error lo muestra la pantalla de login.
       localStorage.removeItem('token');
       localStorage.removeItem('user');
-      window.location.href = '/';
+      // El login muestra el motivo ("tu sesión venció", "tu usuario fue dado de baja")
+      sessionStorage.setItem(AVISO_LOGIN, error.response?.data?.error || 'Tu sesión venció, volvé a iniciar sesión');
+      window.location.href = `${prefijoTenant()}/`;
     }
     return Promise.reject(error);
   }

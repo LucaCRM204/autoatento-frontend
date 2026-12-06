@@ -13,10 +13,11 @@ import AltaTenant from './AltaTenant';
 import TenantDetalle from './TenantDetalle';
 import IA from './IA';
 import Avisos from './Avisos';
+import Errores from './Errores';
 import { useAvisosNuevos } from './avisosNuevos';
 
 // ---------- mini router (pushState) ----------
-type Ruta = { vista: 'tenants' } | { vista: 'nuevo' } | { vista: 'tenant'; id: number; tab?: string } | { vista: 'uso' } | { vista: 'auditoria' } | { vista: 'ia' } | { vista: 'avisos' };
+type Ruta = { vista: 'tenants' } | { vista: 'nuevo' } | { vista: 'tenant'; id: number; tab?: string } | { vista: 'uso' } | { vista: 'auditoria' } | { vista: 'ia' } | { vista: 'avisos' } | { vista: 'errores' };
 
 function leerRuta(): Ruta {
   const p = window.location.pathname.replace(/^\/superadmin\/?/, '').split('/').filter(Boolean);
@@ -26,6 +27,7 @@ function leerRuta(): Ruta {
   if (p[0] === 'auditoria') return { vista: 'auditoria' };
   if (p[0] === 'ia') return { vista: 'ia' };
   if (p[0] === 'avisos') return { vista: 'avisos' };
+  if (p[0] === 'errores') return { vista: 'errores' };
   return { vista: 'tenants' };
 }
 
@@ -69,6 +71,7 @@ function Panel({ ruta, yo, salir }: { ruta: Ruta; yo: { email: string } | null; 
     { path: '/ia', label: 'IA', activo: ruta.vista === 'ia' },
     { path: '/avisos', label: 'Avisos', activo: ruta.vista === 'avisos', badge: nuevos },
     { path: '/uso', label: 'Uso y facturación', activo: ruta.vista === 'uso' },
+    { path: '/errores', label: 'Errores', activo: ruta.vista === 'errores' },
     { path: '/auditoria', label: 'Auditoría', activo: ruta.vista === 'auditoria' },
   ];
 
@@ -105,6 +108,7 @@ function Panel({ ruta, yo, salir }: { ruta: Ruta; yo: { email: string } | null; 
         {ruta.vista === 'auditoria' && <Auditoria />}
         {ruta.vista === 'ia' && <IA />}
         {ruta.vista === 'avisos' && <Avisos />}
+        {ruta.vista === 'errores' && <Errores />}
       </main>
       <Toasts />
     </div>
