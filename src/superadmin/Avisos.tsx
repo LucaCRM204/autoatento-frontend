@@ -4,7 +4,8 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { sa, errorDe } from './api';
-import { Button, Card, Aviso, fecha, toast } from './ui';
+import { Button, Card, Aviso } from './ui';
+import { fecha, toast } from './formato';
 import { ir } from './nav';
 import { EVENTO_AVISOS } from './avisosNuevos';
 

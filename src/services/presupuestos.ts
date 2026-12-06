@@ -1,328 +1,152 @@
-import { api } from '../api';
-import html2canvas from 'html2canvas';
-import jsPDF from 'jspdf';
-
-// ===== FUNCIONES CRUD PRESUPUESTOS =====
-
-export const listPresupuestos = async () => {
-  try {
-    const response = await api.get('/presupuestos');
-    return response.data;
-  } catch (error) {
-    console.error('Error al listar presupuestos:', error);
-    throw error;
-  }
+/** Datos que carga el vendedor en el modal "Presupuesto personalizado". */
+export type DatosPresupuesto = {
+  cliente: string;
+  telefono?: string;
+  vendedor: string;
+  empresa: string;
+  vehiculo: string;
+  valor: string;
+  anticipo?: string;
+  cuota1?: string;
+  cuotas: { tramo: string; valor: string }[];
+  adjudicacion?: string;
+  usado?: { modelo?: string; anio?: string; kilometros?: string; valor?: string };
+  observaciones?: string;
+  /** Imágenes del 0km (data URL) y captura del cotizador de usados. */
+  imagenes: string[];
+  imagenCotizador?: string;
 };
 
-export const getPresupuesto = async (id: number) => {
-  try {
-    const response = await api.get(`/presupuestos/${id}`);
-    return response.data;
-  } catch (error) {
-    console.error('Error al obtener presupuesto:', error);
-    throw error;
-  }
-};
+const MARGEN = 15;
+const ANCHO = 210 - MARGEN * 2;
+const ALTO_PAGINA = 297;
 
-export const createPresupuesto = async (data: any) => {
-  try {
-    const response = await api.post('/presupuestos', data);
-    return response.data;
-  } catch (error) {
-    console.error('Error al crear presupuesto:', error);
-    throw error;
-  }
-};
+function formatoImagen(dataUrl: string): 'PNG' | 'JPEG' | 'WEBP' {
+  if (dataUrl.startsWith('data:image/png')) return 'PNG';
+  if (dataUrl.startsWith('data:image/webp')) return 'WEBP';
+  return 'JPEG';
+}
 
-export const updatePresupuesto = async (id: number, data: any) => {
-  try {
-    const response = await api.put(`/presupuestos/${id}`, data);
-    return response.data;
-  } catch (error) {
-    console.error('Error al actualizar presupuesto:', error);
-    throw error;
-  }
-};
-
-export const deletePresupuesto = async (id: number) => {
-  try {
-    const response = await api.delete(`/presupuestos/${id}`);
-    return response.data;
-  } catch (error) {
-    console.error('Error al eliminar presupuesto:', error);
-    throw error;
-  }
-};
-
-// ===== FUNCIONES DE GENERACIÓN DE PDF =====
-
-/**
- * Convierte inputs a texto visible antes de capturar
- */
-const convertInputsToText = (element: HTMLElement): Map<HTMLInputElement | HTMLTextAreaElement, string> => {
-  const originalValues = new Map<HTMLInputElement | HTMLTextAreaElement, string>();
-  
-  // Obtener todos los inputs y textareas
-  const inputs = element.querySelectorAll('input:not([type="file"]):not([type="checkbox"]), textarea');
-  
-  inputs.forEach((inputElement) => {
-    const input = inputElement as HTMLInputElement | HTMLTextAreaElement;
-    
-    if (input.value && input.value.trim()) {
-      // Guardar el input original
-      originalValues.set(input, input.outerHTML);
-      
-      // Crear un div con el valor como texto
-      const textDiv = document.createElement('div');
-      textDiv.textContent = input.value;
-      
-      // Copiar estilos relevantes del input
-      const computedStyle = window.getComputedStyle(input);
-      textDiv.style.cssText = `
-        width: ${input.offsetWidth}px;
-        height: ${input.offsetHeight}px;
-        padding: ${computedStyle.padding};
-        font-size: ${computedStyle.fontSize};
-        font-family: ${computedStyle.fontFamily};
-        font-weight: ${computedStyle.fontWeight};
-        color: ${computedStyle.color};
-        background: ${computedStyle.backgroundColor};
-        border: ${computedStyle.border};
-        border-radius: ${computedStyle.borderRadius};
-        box-sizing: border-box;
-        display: flex;
-        align-items: center;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        line-height: ${computedStyle.lineHeight};
-      `;
-      
-      // Reemplazar el input con el div
-      input.parentNode?.replaceChild(textDiv, input);
-    }
+function medidas(dataUrl: string): Promise<{ w: number; h: number }> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
+    img.onerror = () => reject(new Error('No se pudo leer una de las imágenes'));
+    img.src = dataUrl;
   });
-  
-  return originalValues;
-};
+}
+
+function nombreArchivo(cliente: string): string {
+  const limpio = cliente
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').toLowerCase() || 'cliente';
+  return `presupuesto_${limpio}_${new Date().toISOString().slice(0, 10)}.pdf`;
+}
 
 /**
- * Restaura los inputs originales
+ * Arma el PDF del presupuesto con texto real (se puede copiar y buscar) y lo descarga.
+ * No captura la pantalla: funciona igual en el celular.
  */
-const restoreInputs = (originalValues: Map<HTMLInputElement | HTMLTextAreaElement, string>, element: HTMLElement) => {
-  originalValues.forEach((originalHTML, originalElement) => {
-    // Encontrar el div que reemplazó al input
-    const textDivs = element.querySelectorAll('div');
-    textDivs.forEach((div) => {
-      if (div.textContent === originalElement.value) {
-        // Crear nuevo input desde el HTML original
-        const temp = document.createElement('div');
-        temp.innerHTML = originalHTML;
-        const newInput = temp.firstChild;
-        
-        if (newInput) {
-          div.parentNode?.replaceChild(newInput, div);
-        }
-      }
-    });
-  });
-};
+export async function generarPresupuestoPDF(d: DatosPresupuesto): Promise<void> {
+  // jsPDF se carga recién cuando hace falta (no pesa en la carga inicial del CRM)
+  const { default: jsPDF } = await import('jspdf');
+  const pdf = new jsPDF('p', 'mm', 'a4');
+  let y = MARGEN;
 
-/**
- * Genera un PDF desde el modal de presupuesto personalizado (VERSIÓN MEJORADA)
- * Convierte inputs a texto antes de capturar para evitar texto cortado
- * @param elementId - ID del contenedor del presupuesto
- * @param clientName - Nombre del cliente para el archivo
- */
-export const generarPresupuestoPDFDesdeModal = async (
-  elementId: string, 
-  clientName: string = 'cliente'
-): Promise<void> => {
-  try {
-    const element = document.getElementById(elementId);
-    
-    if (!element) {
-      throw new Error(`No se encontró el elemento con ID: ${elementId}`);
+  const asegurarLugar = (alto: number) => {
+    if (y + alto > ALTO_PAGINA - MARGEN) { pdf.addPage(); y = MARGEN; }
+  };
+  const titulo = (texto: string) => {
+    asegurarLugar(12);
+    pdf.setFillColor(230, 238, 255);
+    pdf.rect(MARGEN, y, ANCHO, 8, 'F');
+    pdf.setFont('helvetica', 'bold'); pdf.setFontSize(11); pdf.setTextColor(20, 40, 110);
+    pdf.text(texto, MARGEN + 2, y + 5.5);
+    y += 11;
+  };
+  const fila = (etiqueta: string, valor?: string) => {
+    if (!valor || !valor.trim()) return;
+    const lineas = pdf.splitTextToSize(valor.trim(), ANCHO - 60) as string[];
+    asegurarLugar(lineas.length * 5 + 2);
+    pdf.setFont('helvetica', 'bold'); pdf.setFontSize(10); pdf.setTextColor(60, 60, 60);
+    pdf.text(etiqueta, MARGEN, y);
+    pdf.setFont('helvetica', 'normal'); pdf.setTextColor(20, 20, 20);
+    pdf.text(lineas, MARGEN + 60, y);
+    y += lineas.length * 5 + 2;
+  };
+  const imagen = async (dataUrl: string, anchoMax: number, altoMax: number, x = MARGEN) => {
+    const { w, h } = await medidas(dataUrl);
+    const escala = Math.min(anchoMax / w, altoMax / h);
+    const iw = w * escala, ih = h * escala;
+    asegurarLugar(ih + 4);
+    pdf.addImage(dataUrl, formatoImagen(dataUrl), x, y, iw, ih);
+    return ih;
+  };
+
+  // Encabezado
+  pdf.setFont('helvetica', 'bold'); pdf.setFontSize(18); pdf.setTextColor(20, 20, 20);
+  pdf.text('PRESUPUESTO', MARGEN, y + 6);
+  pdf.setFontSize(10); pdf.setFont('helvetica', 'normal'); pdf.setTextColor(90, 90, 90);
+  pdf.text(d.empresa, 210 - MARGEN, y + 2, { align: 'right' });
+  pdf.text(new Date().toLocaleDateString('es-AR'), 210 - MARGEN, y + 7, { align: 'right' });
+  y += 14;
+  fila('Cliente', d.cliente);
+  fila('Teléfono', d.telefono);
+  fila('Te atiende', d.vendedor);
+  y += 2;
+
+  if (d.imagenes.length) {
+    const ancho = (ANCHO - (d.imagenes.length - 1) * 4) / d.imagenes.length;
+    let alto = 0;
+    for (let i = 0; i < d.imagenes.length; i++) {
+      const yAntes = y;
+      alto = Math.max(alto, await imagen(d.imagenes[i], ancho, 60, MARGEN + i * (ancho + 4)));
+      y = yAntes;
     }
-
-    console.log('📸 Preparando presupuesto para captura...');
-
-    // 1. Ocultar botones y elementos que no deben aparecer
-    const buttonsToHide = element.querySelectorAll('button, .no-print');
-    buttonsToHide.forEach((btn: any) => {
-      btn.style.visibility = 'hidden';
-    });
-
-    // 2. Convertir inputs a texto visible
-    const originalInputs = convertInputsToText(element);
-
-    // 3. Esperar un momento para que se apliquen los cambios
-    await new Promise(resolve => setTimeout(resolve, 200));
-
-    console.log('📸 Capturando presupuesto...');
-
-    // 4. Capturar el contenido con configuración optimizada
-    const canvas = await html2canvas(element, {
-      scale: 3, // Mayor resolución para mejor calidad
-      useCORS: true,
-      logging: false,
-      backgroundColor: '#ffffff',
-      imageTimeout: 0,
-      allowTaint: true,
-      foreignObjectRendering: false, // Desactivar para mejor compatibilidad
-    });
-
-    // 5. Restaurar inputs originales
-    restoreInputs(originalInputs, element);
-
-    // 6. Restaurar visibilidad de botones
-    buttonsToHide.forEach((btn: any) => {
-      btn.style.visibility = 'visible';
-    });
-
-    console.log('📄 Generando PDF...');
-
-    // 7. Crear PDF con mejor calidad
-    const imgWidth = 210; // A4 width en mm
-    const imgHeight = (canvas.height * imgWidth) / canvas.width;
-    
-    const pdf = new jsPDF('p', 'mm', 'a4');
-    const imgData = canvas.toDataURL('image/png', 1.0);
-    
-    // 8. Dividir en múltiples páginas si es necesario
-    let heightLeft = imgHeight;
-    let position = 0;
-    const pageHeight = 297; // A4 height en mm
-    
-    pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
-    heightLeft -= pageHeight;
-    
-    while (heightLeft > 0) {
-      position = heightLeft - imgHeight;
-      pdf.addPage();
-      pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
-      heightLeft -= pageHeight;
-    }
-    
-    // 9. Sanitizar nombre del cliente para el archivo
-    const sanitizedName = clientName
-      .replace(/[^a-zA-Z0-9\s]/g, '_')
-      .toLowerCase()
-      .replace(/\s+/g, '_');
-    
-    const fileName = `presupuesto_${sanitizedName}_${new Date().toISOString().slice(0, 10)}`;
-    
-    // 10. Descargar el PDF
-    pdf.save(`${fileName}.pdf`);
-    
-    console.log('✅ PDF generado exitosamente:', fileName);
-  } catch (error) {
-    console.error('❌ Error al generar PDF desde modal:', error);
-    throw error;
+    y += alto + 4;
   }
-};
 
-/**
- * Genera un PDF desde un elemento HTML visible en pantalla
- * @param elementId - ID del elemento HTML a capturar
- * @param fileName - Nombre del archivo PDF (sin extensión)
- */
-export const generarPresupuestoPDF = async (elementId: string, fileName: string = 'presupuesto'): Promise<void> => {
-  try {
-    const element = document.getElementById(elementId);
-    
-    if (!element) {
-      throw new Error(`No se encontró el elemento con ID: ${elementId}`);
-    }
+  titulo('Financiación');
+  fila('Vehículo', d.vehiculo);
+  fila('Valor', d.valor);
+  fila('Anticipo', d.anticipo);
+  fila('Suscripción y cuota 1', d.cuota1);
+  for (const c of d.cuotas) fila(`Cuotas ${c.tramo}`, c.valor);
+  fila('Adjudicación asegurada', d.adjudicacion);
 
-    // Configuración para mejorar la calidad de captura
-    const canvas = await html2canvas(element, {
-      scale: 3,
-      useCORS: true,
-      logging: false,
-      backgroundColor: '#ffffff',
-      imageTimeout: 0,
-      removeContainer: false,
-      foreignObjectRendering: false,
-    });
-
-    // Obtener dimensiones del canvas
-    const imgWidth = 210; // A4 width en mm
-    const imgHeight = (canvas.height * imgWidth) / canvas.width;
-    
-    // Crear PDF
-    const pdf = new jsPDF('p', 'mm', 'a4');
-    const imgData = canvas.toDataURL('image/png', 1.0);
-    
-    // Si la imagen es más alta que una página, dividir en múltiples páginas
-    let heightLeft = imgHeight;
-    let position = 0;
-    
-    pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
-    heightLeft -= 297; // Altura de página A4
-    
-    while (heightLeft > 0) {
-      position = heightLeft - imgHeight;
-      pdf.addPage();
-      pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
-      heightLeft -= 297;
-    }
-    
-    // Descargar el PDF
-    pdf.save(`${fileName}_${new Date().toISOString().slice(0, 10)}.pdf`);
-    
-    console.log('✅ PDF generado exitosamente');
-  } catch (error) {
-    console.error('❌ Error al generar PDF:', error);
-    throw error;
+  const u = d.usado || {};
+  if (u.modelo || u.anio || u.kilometros || u.valor || d.imagenCotizador) {
+    y += 2;
+    titulo('Tu usado');
+    fila('Marca y modelo', u.modelo);
+    fila('Año', u.anio);
+    fila('Kilómetros', u.kilometros);
+    fila('Valor estimado', u.valor);
+    if (d.imagenCotizador) { y += await imagen(d.imagenCotizador, ANCHO, 90) + 4; }
   }
-};
 
-/**
- * Genera un PDF con plantilla predefinida (para futuras mejoras)
- * @param data - Datos del presupuesto
- */
-export const generarPresupuestoPlantilla = async (data: any): Promise<void> => {
-  try {
-    const pdf = new jsPDF('p', 'mm', 'a4');
-    
-    // Header
-    pdf.setFontSize(20);
-    pdf.setTextColor(40, 40, 40);
-    pdf.text('PRESUPUESTO', 105, 20, { align: 'center' });
-    
-    // Información del cliente
-    pdf.setFontSize(12);
-    pdf.text(`Cliente: ${data.clientName || 'N/A'}`, 20, 40);
-    pdf.text(`Teléfono: ${data.telefono || 'N/A'}`, 20, 50);
-    pdf.text(`Fecha: ${new Date().toLocaleDateString('es-AR')}`, 20, 60);
-    
-    // Línea separadora
-    pdf.setLineWidth(0.5);
-    pdf.line(20, 70, 190, 70);
-    
-    // Información del vehículo
-    pdf.setFontSize(14);
-    pdf.setTextColor(0, 51, 153);
-    pdf.text('VEHÍCULO', 20, 80);
-    
-    pdf.setFontSize(11);
-    pdf.setTextColor(40, 40, 40);
-    pdf.text(`Marca: ${data.marca || 'N/A'}`, 20, 90);
-    pdf.text(`Modelo: ${data.modelo || 'N/A'}`, 20, 100);
-    pdf.text(`Precio: ${data.precio || 'N/A'}`, 20, 110);
-    
-    // Footer
-    pdf.setFontSize(8);
-    pdf.setTextColor(128, 128, 128);
-    pdf.text('Este presupuesto tiene validez de 72 horas', 105, 280, { align: 'center' });
-    
-    // Guardar
-    pdf.save(`presupuesto_${data.clientName}_${new Date().getTime()}.pdf`);
-    
-    console.log('✅ PDF con plantilla generado exitosamente');
-  } catch (error) {
-    console.error('❌ Error al generar PDF con plantilla:', error);
-    throw error;
+  if (d.observaciones?.trim()) {
+    y += 2;
+    titulo('Observaciones');
+    const lineas = pdf.splitTextToSize(d.observaciones.trim(), ANCHO) as string[];
+    asegurarLugar(lineas.length * 5);
+    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(10); pdf.setTextColor(20, 20, 20);
+    pdf.text(lineas, MARGEN, y);
+    y += lineas.length * 5 + 2;
   }
-};
+
+  y += 4;
+  const avisos = [
+    'Promoción válida por 72 horas desde que recibiste este presupuesto.',
+    'Si tenés un usado, pedí que lo coticen e incluyan en este presupuesto: si no está incluido no se toma para la entrega.',
+  ];
+  pdf.setFontSize(9); pdf.setTextColor(110, 90, 0);
+  for (const a of avisos) {
+    const lineas = pdf.splitTextToSize(a, ANCHO) as string[];
+    asegurarLugar(lineas.length * 4.5 + 1);
+    pdf.text(lineas, MARGEN, y);
+    y += lineas.length * 4.5 + 1;
+  }
+
+  pdf.save(nombreArchivo(d.cliente));
+}

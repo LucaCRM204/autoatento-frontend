@@ -5,9 +5,9 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { sa, errorDe } from './api';
-import { Button, Card, Field, Input, Textarea, Aviso, toast } from './ui';
+import { Button, Card, Field, Input, Textarea, Aviso } from './ui';
+import { toast, usd, plata } from './formato';
 import { ir } from './nav';
-import { usd, plata } from './formato';
 
 export interface Plan { plan: string; nombre: string; precio_mensual: number; ia_respuestas_mes: number }
 export interface Paquete { respuestas: number; precio: number }

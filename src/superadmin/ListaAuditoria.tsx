@@ -1,5 +1,5 @@
 import type { EventoAuditoria } from './api';
-import { fecha } from './ui';
+import { fecha } from './formato';
 
 export default function ListaAuditoria({ eventos }: { eventos: EventoAuditoria[] }) {
   if (!eventos.length) return <p className="text-sm text-slate-500">Sin eventos.</p>;
@@ -13,15 +13,16 @@ export default function ListaAuditoria({ eventos }: { eventos: EventoAuditoria[]
             <span className="text-xs text-slate-500 ml-auto">{fecha(e.created_at)}</span>
           </div>
           <div className="text-xs text-slate-500 mt-0.5">{e.actor_email || 'sistema'}{e.ip ? ` · ${e.ip}` : ''}</div>
-          {e.detalle && <div className="text-xs text-slate-600 mt-1 break-all">{resumenDetalle(e.detalle)}</div>}
+          {!!e.detalle && <div className="text-xs text-slate-600 mt-1 break-all">{resumenDetalle(e.detalle)}</div>}
         </li>
       ))}
     </ul>
   );
 }
 
-function resumenDetalle(d: any): string {
-  return Object.entries(d)
+function resumenDetalle(d: unknown): string {
+  if (!d || typeof d !== 'object') return d ? String(d) : '';
+  return Object.entries(d as Record<string, unknown>)
     .filter(([k, v]) => k !== 'slug' && v !== null && v !== undefined && !(Array.isArray(v) && !v.length))
     .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : typeof v === 'object' ? JSON.stringify(v) : v}`)
     .join(' · ');

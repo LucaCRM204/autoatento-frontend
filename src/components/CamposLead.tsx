@@ -9,6 +9,7 @@
  *   <CamposFicha />          ver y editar los campos en la ficha del lead
  */
 import { useState } from 'react';
+import { avisar, mensajeDeError } from '../ui/avisos';
 import { camposExtra, colorSuave, etiqueta as buscarEtiqueta, etiquetas, valorCampo, type Campo } from '../tenant/crm';
 
 const inputCls = 'w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500';
@@ -81,31 +82,6 @@ export function CamposNuevoLead() {
   );
 }
 
-/** Lee los inputs de CamposNuevoLead. Devuelve { campos, etiqueta, faltan }. */
-export function leerCamposNuevoLead(): { campos: Record<string, unknown> | null; etiqueta: string | null; faltan: string[] } {
-  const campos: Record<string, unknown> = {};
-  const faltan: string[] = [];
-  for (const c of camposExtra()) {
-    const el = document.getElementById(`new-campo-${c.key}`) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null;
-    if (!el) continue;
-    const v = c.tipo === 'si_no' ? (el as HTMLInputElement).checked : el.value.trim();
-    if (v !== '' && v !== false) campos[c.key] = v;
-    else if (c.requerido) faltan.push(c.label);
-  }
-  const et = (document.getElementById('new-etiqueta') as HTMLSelectElement | null)?.value || null;
-  return { campos: Object.keys(campos).length ? campos : null, etiqueta: et, faltan };
-}
-
-export function limpiarCamposNuevoLead() {
-  for (const c of camposExtra()) {
-    const el = document.getElementById(`new-campo-${c.key}`) as HTMLInputElement | null;
-    if (!el) continue;
-    if (c.tipo === 'si_no') el.checked = false;
-    else el.value = '';
-  }
-  const et = document.getElementById('new-etiqueta') as HTMLSelectElement | null;
-  if (et) et.value = '';
-}
 
 export function EtiquetaChip({ etiqueta, className = '' }: { etiqueta?: string | null; className?: string }) {
   const t = buscarEtiqueta(etiqueta);
@@ -159,8 +135,8 @@ export function CamposFicha({ campos, onGuardar, puedeEditar = true }: {
       for (const c of defs) out[c.key] = borrador[c.key] ?? '';
       await onGuardar(out);
       setEditando(false);
-    } catch (e: any) {
-      alert(e?.response?.data?.error || e?.message || 'No se pudo guardar');
+    } catch (e) {
+      avisar(mensajeDeError(e, 'No se pudieron guardar los datos. Probá de nuevo.'), 'error');
     } finally {
       setGuardando(false);
     }

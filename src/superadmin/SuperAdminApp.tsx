@@ -6,7 +6,8 @@
  */
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { sa, sesion, errorDe, EVENTO_SALIR, type Tenant, type EventoAuditoria } from './api';
-import { Button, Card, EstadoBadge, Field, Input, Select, Aviso, Toasts, fecha } from './ui';
+import { Button, Card, EstadoBadge, Field, Input, Select, Aviso, Toasts } from './ui';
+import { fecha } from './formato';
 import { ir } from './nav';
 import ListaAuditoria from './ListaAuditoria';
 import AltaTenant from './AltaTenant';
@@ -243,9 +244,12 @@ function mesActual() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
+/** Fila de GET /superadmin/uso. */
+type UsoFila = Pick<Tenant, 'id' | 'slug' | 'nombre' | 'plan' | 'estado'> & { usuarios_activos: number | null; leads_ingresados: number | null; updated_at: string | null };
+
 function Uso() {
   const [mes, setMes] = useState(mesActual());
-  const [filas, setFilas] = useState<any[] | null>(null);
+  const [filas, setFilas] = useState<UsoFila[] | null>(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
 
@@ -255,7 +259,7 @@ function Uso() {
     try {
       const r = await sa.get('/uso', { params: { mes, recalcular: recalcular ? '1' : undefined } });
       setFilas(r.data.tenants);
-      if (r.data.errores?.length) setError(`No se pudo recalcular: ${r.data.errores.map((e: any) => `${e.slug} (${e.error})`).join(', ')}`);
+      if (r.data.errores?.length) setError(`No se pudo recalcular: ${(r.data.errores as { slug: string; error: string }[]).map((e) => `${e.slug} (${e.error})`).join(', ')}`);
     } catch (e) {
       setError(errorDe(e));
     } finally {

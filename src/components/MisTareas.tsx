@@ -15,6 +15,7 @@
  * filtro por vendedor.
  */
 import { useMemo, useState } from 'react';
+import { linkWhatsApp } from "../utils/telefono";
 import { Phone, MessageCircle, FileText, Calendar, Check, Clock, User } from 'lucide-react';
 
 type Lead = {
@@ -26,7 +27,7 @@ type Lead = {
   vendedor: number | null;
 };
 
-export type TareaVista = {
+export type TareaVista<L extends Lead = Lead> = {
   id: number;
   leadId: number;
   asignadoA: number;
@@ -35,21 +36,21 @@ export type TareaVista = {
   fechaLimite: string;
   descripcion: string;
   completada: boolean;
-  lead?: Lead;
+  lead?: L;
   manual?: boolean;
   recordatorioId?: number;
   createdByName?: string;
 };
 
-type Props = {
-  tareas: TareaVista[];
+type Props<L extends Lead> = {
+  tareas: TareaVista<L>[];
   currentUser: { id: number; role: string } | null;
   nombreUsuario: (id: number) => string;
   estados: Record<string, { label: string; color: string }>;
   onCompletarManual: (tareaId: number) => void;
   onCompletarRecordatorio: (leadId: number, recordatorioId: number) => void;
-  onAbrirNotas: (lead: any) => void;
-  onAbrirHistorial: (lead: any) => void;
+  onAbrirNotas: (lead: L) => void;
+  onAbrirHistorial: (lead: L) => void;
 };
 
 const TIPOS: Record<string, string> = {
@@ -71,14 +72,8 @@ function vence(fecha: string): { texto: string; vencida: boolean } {
   return diffMin < 0 ? { texto: `vencida hace ${t}`, vencida: true } : { texto: `vence en ${t}`, vencida: false };
 }
 
-function waLink(tel: string) {
-  let d = String(tel || '').replace(/\D/g, '');
-  if (d.startsWith('0')) d = d.slice(1);
-  if (d.length === 10) d = `549${d}`;
-  return `https://wa.me/${d}`;
-}
 
-export default function MisTareas({
+export default function MisTareas<L extends Lead>({
   tareas,
   currentUser,
   nombreUsuario,
@@ -87,9 +82,9 @@ export default function MisTareas({
   onCompletarRecordatorio,
   onAbrirNotas,
   onAbrirHistorial,
-}: Props) {
+}: Props<L>) {
   const esVendedor = currentUser?.role === 'vendedor';
-  const [prioridad, setPrioridad] = useState<'todas' | 'alta' | 'media'>('todas');
+  const [prioridad, setPrioridad] = useState<'todas' | 'alta' | 'media' | 'baja'>('todas');
   const [vendedor, setVendedor] = useState<number | 'todos'>('todos');
   const [limite, setLimite] = useState(PAGINA);
 
@@ -127,13 +122,13 @@ export default function MisTareas({
 
       <div className="bg-white rounded-xl shadow-lg p-4 flex flex-wrap items-center gap-3">
         <div className="flex gap-1 rounded-lg bg-gray-100 p-1">
-          {(['todas', 'alta', 'media'] as const).map((p) => (
+          {(['todas', 'alta', 'media', 'baja'] as const).map((p) => (
             <button
               key={p}
               onClick={() => { setPrioridad(p); setLimite(PAGINA); }}
               className={`rounded-md px-3 py-1.5 text-sm font-medium ${prioridad === p ? 'bg-white text-gray-900 shadow' : 'text-gray-500 hover:text-gray-800'}`}
             >
-              {p === 'todas' ? 'Todas' : p === 'alta' ? 'Alta' : 'Media'}
+              {p === 'todas' ? 'Todas' : p === 'alta' ? 'Alta' : p === 'media' ? 'Media' : 'Baja'}
             </button>
           ))}
         </div>
@@ -209,7 +204,7 @@ export default function MisTareas({
                         <a href={`tel:${lead.telefono}`} className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50">
                           <Phone size={13} /> Llamar
                         </a>
-                        <a href={waLink(lead.telefono)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50">
+                        <a href={linkWhatsApp(lead.telefono)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50">
                           <MessageCircle size={13} /> WhatsApp
                         </a>
                       </>

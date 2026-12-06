@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Socket } from 'socket.io-client';
-import { useRealtime } from "./hooks/useRealtime";
+import { useEvento } from "./hooks/useEvento";
+import { useRealtime, type LeadSocket, type RealtimeNotification } from "./hooks/useRealtime";
 import { UserPresencePanel } from "./components/UserPresencePanel";
 import {
   Calendar,
@@ -28,42 +28,44 @@ import {
   MessageCircle,
   Bot,
   SlidersHorizontal,
+  UserX,
 } from "lucide-react";
 import { api, AVISO_LOGIN } from "./api";
 import { getTenantSlug } from "./tenant/store";
 
 /** localStorage: tenant de la sesión guardada (en el host compartido conviven varios). */
 const SESION_TENANT = "pa_sesion_tenant";
-import { useTenant } from "./tenant/TenantContext";
+import { useTenant } from "./tenant/useTenant";
 import { BrandMark, PoweredBy } from "./tenant/branding";
 import WhatsAppAdmin, { MODELOS_FIAT } from "./components/WhatsAppAdmin";
 import Configuracion from "./components/Configuracion";
+import Ranking from "./components/Ranking";
 import WhatsAppEstado from "./components/WhatsAppEstado";
 import { prefijoTenant } from "./tenant/rutas";
-import { CamposNuevoLead, leerCamposNuevoLead, limpiarCamposNuevoLead, EtiquetaSelector, CamposFicha, ResumenLead } from "./components/CamposLead";
-import { roles, estados, fuentes, v as voc, etiquetas as etiquetasCrm, etiqueta as etiquetaCrm, camposExtra, campoColumna, completarPlantilla, valorCampo, crm as crmCfg, parseCampos, type Campo } from "./tenant/crm";
+import { avisar, confirmar, mensajeDeError, estadoHttp } from "./ui/avisos";
+import { telefonoInternacional } from "./utils/telefono";
+import { exportarLeadsExcel, rangoDelMes, ROLES_EXPORTAN } from "./services/exportar";
+import { CamposNuevoLead, EtiquetaSelector, CamposFicha, ResumenLead } from "./components/CamposLead";
+import { leerCamposNuevoLead, limpiarCamposNuevoLead } from "./components/camposNuevoLead";
+import { roles, estados, fuentes, v as voc, etiquetas as etiquetasCrm, camposExtra, campoColumna, completarPlantilla, crm as crmCfg, parseCampos, esGanada } from "./tenant/crm";
 import {
   listUsers,
   createUser as apiCreateUser,
   updateUser as apiUpdateUser,
-  deleteUser as apiDeleteUser,
+  previaBaja,
+  darDeBaja,
+  type PreviaBaja,
+  type User as Usuario,
 } from "./services/users";
 import {
   listLeads,
   createLead as apiCreateLead,
   updateLead as apiUpdateLead,
   deleteLead as apiDeleteLead,
+  type Lead,
 } from "./services/leads";
-import {
-  listPresupuestos,
-  createPresupuesto as apiCreatePresupuesto,
-  updatePresupuesto as apiUpdatePresupuesto,
-  deletePresupuesto as apiDeletePresupuesto,
-} from "./services/presupuestos";
 import { generarPresupuestoPDF } from "./services/presupuestos";
-// import { pushService } from "./services/pushService";
 // import { PushNotificationSettings } from './components/PushNotificationSettings';
-import WhatsAppChat from './components/WhatsAppChat';
 import WhatsAppPanel from './components/WhatsAppPanel';
 import LeadDistribution from './components/DistribucionLeads';
 import CallPanel from './components/CallPanel';
@@ -79,11 +81,11 @@ import {
   type Meta,
 } from "./services/metas";
 // ===== Utilidades de jerarquía =====
-function buildIndex(users: any[]) {
-  const byId = new Map(users.map((u: any) => [u.id, u]));
+function buildIndex(users: Usuario[]) {
+  const byId = new Map<number | null, Usuario>(users.map((u) => [u.id, u]));
   const children = new Map<number, number[]>();
-  users.forEach((u: any) => children.set(u.id, []));
-  users.forEach((u: any) => {
+  users.forEach((u) => children.set(u.id, []));
+  users.forEach((u) => {
     if (u.reportsTo) (children.get(u.reportsTo) as number[] | undefined)?.push(u.id);
   });
   return { byId, children };
@@ -107,13 +109,6 @@ function getDescendantUserIds(
 // Roles, estados y fuentes salen del rubro del tenant (src/tenant/crm.ts,
 // config editable en Configuración). Se importan como objetos mutables.
 
-// Configuración de bots para el round-robin manual del frontend
-// (independiente de la distribución ponderada del backend).
-// Vacío por ahora: sin entradas acá, pickNextVendorId cae directo al pool
-// general de vendedores activos. Si en el futuro se arma un equipo
-// específico para leads de bot, se agrega una entrada con su targetTeam
-// (el id de usuario del gerente de ese equipo).
-const botConfig: Record<string, { targetTeam: number | null; label: string }> = {};
 // Actualizar el tipo LeadRow para incluir notasInternas
 // Marcas y URL del bot de WhatsApp: salen del tenant (config.marcas,
 // config.wa_bot_url) vía useTenant() dentro de CRM.
@@ -141,7 +136,7 @@ function ParaAtender({ lead, onAtendido }: { lead: LeadRow; onAtendido: (l: Lead
       disabled={ocupado}
       onClick={async (e) => {
         e.stopPropagation();
-        if (!confirm(`${motivo}.\n\n¿Ya le escribiste? Se saca la marca "Para atender".`)) return;
+        if (!(await confirmar(`${motivo}.\n\n¿Ya le escribiste? Se saca la marca "Para atender".`))) return;
         setOcupado(true);
         try { await onAtendido(lead); } finally { setOcupado(false); }
       }}
@@ -190,6 +185,41 @@ type LeadRow = {
   notasCount?: number; // cantidad guardada en la base (viene en GET /leads)
   notasSinLeer?: number; // notas de otros que este usuario todavía no abrió
 };
+/**
+ * Lead del backend → fila del CRM. Un solo mapeo para la carga inicial, el
+ * tiempo real y las respuestas de alta/edición. "fecha" es el instante de alta
+ * (created_at), así los filtros por día/mes usan la hora local y no UTC.
+ */
+function leadDesdeApi(L: Lead | LeadSocket): LeadRow {
+  const l = L as Lead;
+  return {
+    id: l.id,
+    nombre: l.nombre || "",
+    telefono: l.telefono || "",
+    modelo: l.modelo || "",
+    marca: l.marca,
+    formaPago: l.formaPago ?? undefined,
+    infoUsado: l.infoUsado,
+    entrega: l.entrega,
+    fecha: l.created_at || l.fecha || "",
+    estado: (l.estado || "nuevo") as LeadRow["estado"],
+    vendedor: l.assigned_to ?? l.vendedor ?? null,
+    notas: l.notas || "",
+    fuente: (l.fuente || "otro") as LeadRow["fuente"],
+    etiqueta: l.etiqueta ?? null,
+    atender: Number(l.atender_humano) === 1 ? { motivo: l.atender_motivo ?? null, desde: l.atender_desde ?? null } : null,
+    campos: parseCampos(l.campos),
+    historial: l.historial || [],
+    created_by: l.created_by || undefined,
+    created_at: l.created_at || undefined,
+    last_status_change: l.last_status_change || undefined,
+    ...(l.notas_count !== undefined ? { notasCount: Number(l.notas_count) || 0 } : {}),
+    ...(l.notas_sin_leer !== undefined ? { notasSinLeer: Number(l.notas_sin_leer) || 0 } : {}),
+    // Si el evento no trae recordatorios, no se pisan los que ya están cargados
+    ...(l.recordatorios ? { recordatorios: l.recordatorios } : {}),
+  };
+}
+
 type Alert = {
   id: number; // > 0: guardada en la base · < 0: local (ranking)
   userId: number;
@@ -199,20 +229,17 @@ type Alert = {
   read: boolean;
   leadNombre?: string | null;
 };
-type Presupuesto = {
-  id: number;
-  modelo: string;
-  marca: string;
-  imagen_url?: string;
-  precio_contado?: string;
-  especificaciones_tecnicas?: string;
-  planes_cuotas?: any;
-  bonificaciones?: string;
-  anticipo?: string;
-  activo: boolean;
-  created_by?: number;
-  created_at?: string;
-  updated_at?: string;
+/** Alerta tal como la devuelve GET /api/alertas. */
+type AlertaApi = { id: number; user_id: number; type: string; message: string; timestamp: string; is_read: number | boolean; lead_nombre?: string | null };
+type Seccion = "dashboard" | "leads" | "calendar" | "ranking" | "users" | "alerts" | "team" | "tareas" | "analytics" | "metas" | "asignar_tareas" | "whatsapp" | "whatsapp_admin" | "agente" | "configuracion";
+/** Cambio del historial de un lead (GET /leads/:id/historial). */
+type HistorialEntrada = { action: string; field_name?: string | null; old_value?: string | null; new_value?: string | null; created_at: string; user_name?: string | null };
+type NotaApi = { id: number; lead_id?: number; leadId?: number; texto: string; usuario?: string; user_id?: number; userId?: number; timestamp: string };
+type RecordatorioApi = { id: number; fecha: string; hora: string; descripcion: string; completado: number | boolean };
+type TareaApi = {
+  id: number; lead_id: number; asignado_a: number; tipo: TareaSeguimiento["tipo"]; prioridad: TareaSeguimiento["prioridad"];
+  fecha_limite: string; descripcion: string; completada: number | boolean; created_by?: number; creador_nombre?: string | null;
+  lead_nombre?: string; lead_telefono?: string; lead_modelo?: string; lead_estado?: string; lead_vendedor?: number | null;
 };
 type CotizacionPlan = {
   cuotas: number;
@@ -260,145 +287,22 @@ type NotaInterna = {
   userId: number;
   timestamp: string;
 };
-// ===== Funciones de descarga Excel =====
-const showPhoneExport = (telefono: string): string => telefono || '';
-const formatDate = (dateString: string): string => {
-  if (!dateString) return "Sin fecha";
-  const date = new Date(dateString);
-  return date.toLocaleDateString("es-AR");
-};
-
-const downloadAllLeadsExcel = (leads: LeadRow[], userById: Map<number, any>, fuentes: any): void => {
-  // Crear datos para Excel
-  const excelData = leads.map(lead => {
-    const vendedor = lead.vendedor ? userById.get(lead.vendedor) : null;
-    const fuente = fuentes[lead.fuente] || { label: lead.fuente };
-    const creadoPor = lead.created_by ? userById.get(lead.created_by) : null;
-    
-    return {
-      'ID': lead.id,
-      'Cliente': lead.nombre,
-      'Teléfono': showPhoneExport(lead.telefono),
-      [voc('item')]: lead.modelo,
-      'Forma de Pago': lead.formaPago || '',
-      'Info Usado': lead.infoUsado || '',
-      'Temperatura': etiquetaCrm(lead.etiqueta)?.label || '',
-      ...Object.fromEntries(camposExtra().map((c: Campo) => [c.label, valorCampo(c, lead.campos?.[c.key])])),
-      'Entrega': lead.entrega ? 'Sí' : 'No',
-      'Estado': estados[lead.estado]?.label || lead.estado,
-      'Fuente': fuente.label,
-      'Vendedor': vendedor?.name || 'Sin asignar',
-      'Equipo': vendedor && vendedor.reportsTo ? `Equipo de ${userById.get(vendedor.reportsTo)?.name || '—'}` : '',
-      'Fecha': formatDate(lead.fecha || ''),
-      'Creado Por': creadoPor?.name || 'Sistema',
-      'Observaciones': lead.notas || ''
-    };
-  });
-  
-  // Crear contenido CSV
-  const headers = Object.keys(excelData[0] || {});
-  const csvContent = [
-    headers.join(','),
-    ...excelData.map(row => 
-      headers.map(header => {
-        const value = (row as any)[header] || '';
-        // Escapar comillas y comas
-        return `"${String(value).replace(/"/g, '""')}"`;
-      }).join(',')
-    )
-  ].join('\n');
-
-  // Crear y descargar archivo
-  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  const link = document.createElement('a');
-  const url = URL.createObjectURL(blob);
-  link.setAttribute('href', url);
-  link.setAttribute('download', `todos_los_leads_${new Date().toISOString().slice(0,10)}.csv`);
-  link.style.visibility = 'hidden';
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-};
-
-const downloadLeadsByStateExcel = (leads: LeadRow[], estado: string, userById: Map<number, any>, fuentes: any): void => {
-  const leadsByState = leads.filter(l => l.estado === estado);
-
-  if (leadsByState.length === 0) {
-    alert(`No hay leads en estado "${estados[estado]?.label || estado}"`);
-    return;
-  }
-
-  // Crear datos para Excel
-  const excelData = leadsByState.map(lead => {
-    const vendedor = lead.vendedor ? userById.get(lead.vendedor) : null;
-    const fuente = fuentes[lead.fuente] || { label: lead.fuente };
-    const creadoPor = lead.created_by ? userById.get(lead.created_by) : null;
-    
-    return {
-      'ID': lead.id,
-      'Cliente': lead.nombre,
-      'Teléfono': showPhoneExport(lead.telefono),
-      [voc('item')]: lead.modelo,
-      'Forma de Pago': lead.formaPago || '',
-      'Info Usado': lead.infoUsado || '',
-      'Temperatura': etiquetaCrm(lead.etiqueta)?.label || '',
-      ...Object.fromEntries(camposExtra().map((c: Campo) => [c.label, valorCampo(c, lead.campos?.[c.key])])),
-      'Entrega': lead.entrega ? 'Sí' : 'No',
-      'Fuente': fuente.label,
-      'Vendedor': vendedor?.name || 'Sin asignar',
-      'Equipo': vendedor && vendedor.reportsTo ? `Equipo de ${userById.get(vendedor.reportsTo)?.name || '—'}` : '',
-      'Fecha': formatDate(lead.fecha || ''),
-      'Creado Por': creadoPor?.name || 'Sistema',
-      'Observaciones': lead.notas || '',
-      'Historial': lead.historial?.map(h => 
-        `${formatDate(h.timestamp)}: ${h.estado} (${h.usuario})`
-      ).join(' | ') || ''
-    };
-  });
-     // Crear contenido CSV
-  const headers = Object.keys(excelData[0] || {});
-  const csvContent = [
-    headers.join(','),
-    ...excelData.map(row => 
-      headers.map(header => {
-        const value = (row as any)[header] || '';
-        // Escapar comillas y comas
-        return `"${String(value).replace(/"/g, '""')}"`;
-      }).join(',')
-    )
-  ].join('\n');
-
-  // Crear y descargar archivo
-  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  const link = document.createElement('a');
-  const url = URL.createObjectURL(blob);
-  link.setAttribute('href', url);
-  const estadoLabel = estados[estado]?.label || estado;
-  link.setAttribute('download', `leads_${estadoLabel.toLowerCase().replace(/\s+/g, '_')}_${new Date().toISOString().slice(0,10)}.csv`);
-  link.style.visibility = 'hidden';
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-};
-  
-
-
 export default function CRM() {
   // Multi-tenant: branding, módulos y config del tenant (ver src/tenant)
   const { tenant, modulo, nombreMarca } = useTenant();
   const WHATSAPP_BOT_URL = tenant.config.wa_bot_url || "";
-  const [users, setUsers] = useState<any[]>([]);
+  const [users, setUsers] = useState<Usuario[]>([]);
   const [leads, setLeads] = useState<LeadRow[]>([]);
   const { byId: userById, children: childrenIndex } = useMemo(
     () => buildIndex(users),
     [users]
   );
 
-  const [currentUser, setCurrentUser] = useState<any>(null);
+  const [currentUser, setCurrentUser] = useState<Usuario | null>(null);
+  const rolActual: string = currentUser?.role ?? "";
   const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [_socket, _setSocket] = useState<Socket | null>(null);
   const [activeSection, setActiveSection] = useState<
-  "dashboard" | "leads" | "calendar" | "ranking" | "users" | "alerts" | "team" | "presupuestos" | "tareas" | "analytics" | "metas" | "asignar_tareas" | "whatsapp" | "whatsapp_admin" | "agente" | "configuracion"
+  Seccion
 >("dashboard");
   // Si la sesión se cerró sola (venció, usuario dado de baja), el login muestra el motivo
   const [loginError, setLoginError] = useState(() => {
@@ -423,7 +327,6 @@ export default function CRM() {
   const [selectedMonth, setSelectedMonth] = useState<string>("");
   const [selectedYear, setSelectedYear] = useState<string>(new Date().getFullYear().toString());
   const [dateFilterType, setDateFilterType] = useState<"created" | "status_change">("status_change");
-  const [_marcaSeleccionada, _setMarcaSeleccionada] = useState<string>("todas");
   // Período para el reporte "Leads por Gerencia × Fuente"
   const [gerenciaReportPeriod, setGerenciaReportPeriod] = useState<"day" | "week" | "month">("day");
   const [gerenciaReportNivel, setGerenciaReportNivel] = useState<"gerencia" | "supervisor">("gerencia");
@@ -434,6 +337,22 @@ export default function CRM() {
   // Estados para filtrado de usuarios
   const [userSearchText, setUserSearchText] = useState("");
   const [selectedTeamFilter, setSelectedTeamFilter] = useState<string>("todos");
+  const [exportando, setExportando] = useState(false);
+  /** Años para los filtros: desde el lead más viejo hasta el año actual. */
+  const aniosDisponibles = useMemo(() => {
+    const actual = new Date().getFullYear();
+    let min = actual;
+    for (const l of leads) {
+      const y = new Date(l.created_at || l.fecha || "").getFullYear();
+      if (y && y < min && y > 2000) min = y;
+    }
+    return Array.from({ length: actual - min + 1 }, (_, i) => String(actual - i));
+  }, [leads]);
+  const leadsPorVendedor = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const l of leads) if (l.vendedor) m.set(l.vendedor, (m.get(l.vendedor) || 0) + 1);
+    return m;
+  }, [leads]);
   const [selectedRoleFilter, setSelectedRoleFilter] = useState<string>("todos");
   const [userSortBy, setUserSortBy] = useState<"name" | "role" | "team" | "performance">("team");
   const [showUserFilters, setShowUserFilters] = useState(false);
@@ -448,7 +367,11 @@ export default function CRM() {
 
   // Estados para confirmación de eliminación
   const [showDeleteConfirmModal, setShowDeleteConfirmModal] = useState(false);
-  const [userToDelete, setUserToDelete] = useState<any>(null);
+  const [userToDelete, setUserToDelete] = useState<Usuario | null>(null);
+  const [bajaPrevia, setBajaPrevia] = useState<PreviaBaja | null>(null);
+  const [dandoDeBaja, setDandoDeBaja] = useState(false);
+  const [guardandoUsuario, setGuardandoUsuario] = useState(false);
+  const [busquedaLeadTarea, setBusquedaLeadTarea] = useState("");
 
   // Estados para confirmación de eliminación de leads
   const [showDeleteLeadConfirmModal, setShowDeleteLeadConfirmModal] = useState(false);
@@ -463,30 +386,23 @@ export default function CRM() {
     useState<LeadRow | null>(null);
   const [viewingLeadHistorial, setViewingLeadHistorial] =
     useState<LeadRow | null>(null);
-  const [historialData, setHistorialData] = useState<any[]>([]);
+  const [historialData, setHistorialData] = useState<HistorialEntrada[]>([]);
   const [historialLoading, setHistorialLoading] = useState(false);
 
   // Estados para calendario
-  const [events, setEvents] = useState<any[]>([]);
   const [selectedCalendarUserId, setSelectedCalendarUserId] = useState<number | null>(null);
-  const [showNewEventModal, setShowNewEventModal] = useState(false);
 
   // Estados para gestión de usuarios
   const [showUserModal, setShowUserModal] = useState(false);
-  const [editingUser, setEditingUser] = useState<any>(null);
+  const [editingUser, setEditingUser] = useState<Usuario | null>(null);
   const [modalRole, setModalRole] = useState<
     "owner" | "director" | "gerente" | "supervisor" | "vendedor"
   >("vendedor");
   const [modalReportsTo, setModalReportsTo] = useState<number | null>(null);
-  // Estados para presupuestos
-const [presupuestos, setPresupuestos] = useState<Presupuesto[]>([]);
-const [showPresupuestoModal, setShowPresupuestoModal] = useState(false);
-const [editingPresupuesto, setEditingPresupuesto] = useState<Presupuesto | null>(null);
-const [showPresupuestoSelectModal, setShowPresupuestoSelectModal] = useState(false);
-const [selectedLeadForPresupuesto, setSelectedLeadForPresupuesto] = useState<LeadRow | null>(null);
 // Estados para modal de presupuesto personalizado
 const [showPresupuestoPersonalizadoModal, setShowPresupuestoPersonalizadoModal] = useState<boolean>(false);
 const [leadParaPresupuesto, setLeadParaPresupuesto] = useState<LeadRow | null>(null);
+const [generandoPdf, setGenerandoPdf] = useState(false);
 // Estados para recordatorios
 const [showRecordatoriosModal, setShowRecordatoriosModal] = useState(false);
 const [leadParaRecordatorios, setLeadParaRecordatorios] = useState<LeadRow | null>(null);
@@ -517,13 +433,6 @@ const [leadParaLlamar, setLeadParaLlamar] = useState<LeadRow | null>(null);
 const [showPlantillasModal, setShowPlantillasModal] = useState(false);
 const [leadParaWhatsApp, setLeadParaWhatsApp] = useState<LeadRow | null>(null);
 const [leadParaMiniChat, setLeadParaMiniChat] = useState<LeadRow | null>(null);
-// ✅ AGREGAR ESTE USEEFFECT - Registrar Service Worker
-useEffect(() => {
-  console.log('🚀 Registrando Service Worker...');
-  if ('serviceWorker' in navigator) {
-    // pushService.registerServiceWorker();
-  }
-}, []);
 // NUEVOS ESTADOS PARA REASIGNACIÓN MASIVA
 const [showReasignacionMasivaModal, setShowReasignacionMasivaModal] = useState(false);
 const [modoSeleccionMasiva, setModoSeleccionMasiva] = useState(false);
@@ -532,39 +441,14 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
   // ===== CONEXIONES EN VIVO =====
   const recentlyCreatedIds = useRef<Set<number>>(new Set());
 
-  // Función para mapear lead crudo de DB → LeadRow
-  const mapLeadToRow = (L: any): LeadRow => ({
-    id: L.id,
-    nombre: L.nombre || '',
-    telefono: L.telefono || '',
-    modelo: L.modelo || '',
-    marca: L.marca,
-    formaPago: L.formaPago,
-    infoUsado: L.infoUsado,
-    entrega: L.entrega,
-    fecha: L.fecha || L.created_at || "",
-    estado: (L.estado || "nuevo") as LeadRow["estado"],
-    vendedor: L.assigned_to ?? L.vendedor ?? null,
-    notas: L.notas || "",
-    fuente: (L.fuente || "otro") as LeadRow["fuente"],
-    etiqueta: L.etiqueta ?? null,
-        atender: Number(L.atender_humano) === 1 ? { motivo: L.atender_motivo ?? null, desde: L.atender_desde ?? null } : null,
-    campos: parseCampos(L.campos),
-    historial: L.historial || [],
-    created_by: L.created_by || null,
-    // Si el evento no trae recordatorios, no se pisan los que ya están cargados
-    ...(L.recordatorios ? { recordatorios: L.recordatorios } : {}),
-  });
+  const mapLeadToRow = leadDesdeApi;
 
   const {
     isConnected,
     onlineUsers,
-    emitLeadCreated: _emitLeadCreated,
-    emitLeadUpdated: _emitLeadUpdated, 
-    emitLeadDeleted: _emitLeadDeleted,
   } = useRealtime({
     token: isAuthenticated ? localStorage.getItem("token") : null,
-    onLeadCreated: (newLead: any) => {
+    onLeadCreated: (newLead: LeadSocket) => {
       const mapped = mapLeadToRow(newLead);
       if (recentlyCreatedIds.current.has(mapped.id)) {
         recentlyCreatedIds.current.delete(mapped.id);
@@ -572,14 +456,14 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
       }
       setLeads(prev => prev.find(l => l.id === mapped.id) ? prev : [mapped, ...prev]);
     },
-    onLeadUpdated: (updatedLead: any) => {
+    onLeadUpdated: (updatedLead: LeadSocket) => {
       const mapped = mapLeadToRow(updatedLead);
       setLeads(prev => prev.map(l => l.id === mapped.id ? { ...l, ...mapped } : l));
     },
     onLeadDeleted: (leadId: number) => {
       setLeads(prev => prev.filter(l => l.id !== leadId));
     },
-    onNotification: (n: any) => {
+    onNotification: (n: RealtimeNotification) => {
       if (!n?.targetUserId || n.targetUserId === currentUser?.id) {
         cargarAlertas();
         cargarTareas();
@@ -588,7 +472,7 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
   });
 
   // ===== Login contra backend =====
-  const handleLogin = async (email: string, password: string, sesion?: { token: string; user: any }) => {
+  const handleLogin = async (email: string, password: string, sesion?: { token: string; user: Usuario }) => {
   try {
     const r = sesion
       ? { data: { ok: true, token: sesion.token, user: sesion.user } }
@@ -623,56 +507,27 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
     } else {
       throw new Error("Respuesta inválida del servidor");
     }
-  } catch (err: any) {
-    setLoginError(err?.response?.data?.error || (err?.response ? "Email o contraseña incorrectos" : "No hay conexión con el servidor. Revisá internet y probá de nuevo."));
+  } catch (err) {
+    setLoginError(estadoHttp(err) ? mensajeDeError(err, "Email o contraseña incorrectos") : "No hay conexión con el servidor. Revisá internet y probá de nuevo.");
     setIsAuthenticated(false);
   }
 };
 
   // Datos del CRM después de entrar. Si falla, la sesión sigue abierta y se ofrece reintentar.
-  const cargarDatos = async (u: any) => {
+  const cargarDatos = async (u: Usuario) => {
     try {
       const [uu, ll] = await Promise.all([listUsers(), listLeads()]);
-      const mappedLeads: LeadRow[] = (ll || []).map((L: any) => ({
-        id: L.id,
-        nombre: L.nombre,
-        telefono: L.telefono,
-        modelo: L.modelo,
-        formaPago: L.formaPago,
-        infoUsado: L.infoUsado,
-        entrega: L.entrega,
-        fecha: L.fecha || L.created_at || "",
-        estado: (L.estado || "nuevo") as LeadRow["estado"],
-        vendedor: L.assigned_to ?? null,
-        notas: L.notas || "",
-        fuente: (L.fuente || "otro") as LeadRow["fuente"],
-        etiqueta: L.etiqueta ?? null,
-        atender: Number(L.atender_humano) === 1 ? { motivo: L.atender_motivo ?? null, desde: L.atender_desde ?? null } : null,
-        campos: parseCampos(L.campos),
-        historial: L.historial || [],
-        created_by: L.created_by || null,
-        notasCount: Number(L.notas_count) || 0,
-        notasSinLeer: Number(L.notas_sin_leer) || 0,
-      }));
+      const mappedLeads: LeadRow[] = (ll || []).map(leadDesdeApi);
       setUsers(uu || []);
       // El rol o el equipo pueden haber cambiado desde el último login
-      const fresco = (uu || []).find((x: any) => x.id === u.id);
+      const fresco = (uu || []).find((x) => x.id === u.id);
       if (fresco) {
-        setCurrentUser((prev: any) => ({ ...prev, ...fresco }));
+        setCurrentUser((prev) => (prev ? { ...prev, ...fresco } : fresco));
         localStorage.setItem("user", JSON.stringify({ ...u, ...fresco }));
       }
       setLeads(mappedLeads);
       cargarRecordatoriosPendientes();
 
-      // AGREGAR ESTO AQUÍ DENTRO
-      try {
-        if (modulo("presupuestos")) {
-          const pp = await listPresupuestos();
-          setPresupuestos(pp || []);
-        }
-      } catch (error) {
-        console.error('Error cargando presupuestos:', error);
-      }
       try {
   if (modulo("metas")) {
     const mm = await listMetas();
@@ -682,9 +537,9 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
   console.error('Error cargando metas:', error);
 }
 
-    } catch (err: any) {
-      if (err?.response?.status === 401) return; // el interceptor ya cerró la sesión
-      setErrorCarga(err?.response?.data?.error || "No se pudieron cargar tus datos. Revisá la conexión y tocá Reintentar.");
+    } catch (err) {
+      if (estadoHttp(err) === 401) return; // el interceptor ya cerró la sesión
+      setErrorCarga(mensajeDeError(err, "No se pudieron cargar tus datos. Revisá la conexión y tocá Reintentar."));
     }
   };
 
@@ -777,36 +632,12 @@ const plantillasWhatsApp: Record<string, { nombre: string; emoji: string; planti
       }]))
     : plantillasBase;
   // ===== Acceso por rol =====
-  const getAccessibleUserIds = (user: any) => {
+  const getAccessibleUserIds = (user: Usuario | null) => {
     if (!user) return [] as number[];
     if (["owner", "director", "dueño"].includes(user.role))
-      return users.map((u: any) => u.id);
+      return users.map((u) => u.id);
     const ids = [user.id, ...getDescendantUserIds(user.id, childrenIndex)];
     return ids;
-  };
-  
-  // ===== Función para obtener el ID del gerente del usuario =====
-  const getUserManagerId = (user: any): number | null => {
-    if (!user) return null;
-    
-    // Si es gerente, retorna su propio ID
-    if (user.role === 'gerente') {
-      return user.id;
-    }
-    
-    // Para supervisor y vendedor, buscar el gerente en la jerarquía
-    let currentUser = user;
-    while (currentUser && currentUser.reportsTo) {
-      const manager = userById.get(currentUser.reportsTo);
-      if (!manager) break;
-      
-      if (manager.role === 'gerente') {
-        return manager.id;
-      }
-      currentUser = manager;
-    }
-    
-    return null;
   };
   
   const canCreateUsers = () =>
@@ -814,6 +645,7 @@ const plantillasWhatsApp: Record<string, { nombre: string; emoji: string; planti
 
   const canManageUsers = () =>
     currentUser && ["owner", "director", "gerente", "dueño"].includes(currentUser.role);
+
   const isOwner = () => currentUser?.role === "owner" || currentUser?.role === "dueño";
 
   const canCreateLeads = () =>
@@ -825,7 +657,7 @@ const plantillasWhatsApp: Record<string, { nombre: string; emoji: string; planti
 };
 
   // Mostrar teléfono a todos los roles
-  const showPhone = (telefono: string, _estado?: string) => {
+  const showPhone = (telefono: string) => {
     if (!telefono) return '';
     return telefono;
   };
@@ -834,7 +666,7 @@ const plantillasWhatsApp: Record<string, { nombre: string; emoji: string; planti
   const getTeamManagerById = (teamId: string) => {
     if (teamId === "todos") return null;
     return users.find(
-      (u: any) => u.role === "gerente" && u.id.toString() === teamId
+      (u) => u.role === "gerente" && u.id.toString() === teamId
     );
   };
 
@@ -857,12 +689,68 @@ const plantillasWhatsApp: Record<string, { nombre: string; emoji: string; planti
     return getFilteredLeads();
   };
 
+  /** Excel del tablero: mismos filtros que se ven (equipo, mes y tipo de fecha), armado por el servidor. */
+  const exportarDashboard = async (estado?: string) => {
+    if (exportando) return;
+    const teamFilter = ["owner", "director"].includes(rolActual) ? selectedTeam : undefined;
+    const rango = selectedMonth && selectedYear ? rangoDelMes(selectedYear, selectedMonth) : {};
+    setExportando(true);
+    try {
+      const n = await exportarLeadsExcel({
+        estado,
+        equipo: teamFilter && teamFilter !== "todos" ? Number(teamFilter) : undefined,
+        ...rango,
+        fecha_tipo: dateFilterType,
+      });
+      avisar(n ? `Excel descargado: ${n} ${n === 1 ? "lead" : "leads"}` : "El Excel salió vacío: no hay leads con esos filtros", n ? "ok" : "info");
+    } catch (e) {
+      avisar((e as Error).message, "error");
+    } finally {
+      setExportando(false);
+    }
+  };
+
+  /** Excel de la pantalla Leads con los filtros puestos (lo arma el servidor). */
+  const exportarListado = async () => {
+    if (exportando) return;
+    const pad = (n: number | string) => String(n).padStart(2, "0");
+    let rango: { desde?: string; hasta?: string } = {};
+    if (selectedMonth && selectedYear) {
+      rango = selectedDayFilter
+        ? { desde: `${selectedYear}-${selectedMonth}-${selectedDayFilter}`, hasta: `${selectedYear}-${selectedMonth}-${selectedDayFilter}` }
+        : rangoDelMes(selectedYear, selectedMonth);
+    } else if (selectedDayFilter) {
+      const hoy = new Date();
+      const dia = `${hoy.getFullYear()}-${pad(hoy.getMonth() + 1)}-${selectedDayFilter}`;
+      rango = { desde: dia, hasta: dia };
+    }
+    const equipo = selectedSupervisorFilter || selectedGerenteFilter;
+    setExportando(true);
+    try {
+      const n = await exportarLeadsExcel({
+        q: searchText.trim() || undefined,
+        estado: selectedEstadoFilter && selectedEstadoFilter !== PARA_ATENDER ? selectedEstadoFilter : undefined,
+        ...(selectedEstadoFilter === PARA_ATENDER ? { para_atender: 1 } : {}),
+        fuente: selectedFuenteFilter || undefined,
+        vendedor: selectedVendedorFilter === 0 ? "sin" : selectedVendedorFilter ?? undefined,
+        equipo: equipo ? Number(equipo) : undefined,
+        ...rango,
+        fecha_tipo: dateFilterType,
+      });
+      avisar(n ? `Excel descargado: ${n} ${n === 1 ? "lead" : "leads"}` : "El Excel salió vacío: no hay leads con esos filtros", n ? "ok" : "info");
+    } catch (e) {
+      avisar((e as Error).message, "error");
+    } finally {
+      setExportando(false);
+    }
+  };
+
   const getAvailableVendorsForAssignment = () => {
     if (!currentUser) return [];
 
     const visibleUserIds = getAccessibleUserIds(currentUser);
     
-    return users.filter((u: any) => {
+    return users.filter((u) => {
       if (u.role !== "vendedor" || !u.active) return false;
       if (!visibleUserIds.includes(u.id)) return false;
       return true;
@@ -872,7 +760,7 @@ const plantillasWhatsApp: Record<string, { nombre: string; emoji: string; planti
   const getVisibleUsers = () => {
     if (!currentUser) return [];
 
-    return users.filter((u: any) => {
+    return users.filter((u) => {
       if (currentUser.role === "owner") return true;
 
       if (currentUser.role === "director") return u.role !== "owner";
@@ -904,67 +792,59 @@ const abrirPresupuestoPersonalizado = (lead: LeadRow): void => {
 };
 
 const handleGenerarPresupuestoPDF = async (): Promise<void> => {
-  if (!leadParaPresupuesto) return;
-
-  const nombreVehiculo = (document.getElementById('plan-pensado') as HTMLInputElement)?.value;
-  const valorMovil = (document.getElementById('valor-plan') as HTMLInputElement)?.value;
-  const anticipo = (document.getElementById('anticipo') as HTMLInputElement)?.value;
-  const cuota1 = (document.getElementById('cuota-1-valor') as HTMLInputElement)?.value;
-  const cuota2a12 = (document.getElementById('cuota-2-12') as HTMLInputElement)?.value;
-  const cuota13a84 = (document.getElementById('cuota-13-84') as HTMLInputElement)?.value;
-  const adjudicacion = (document.getElementById('adjudicacion') as HTMLInputElement)?.value;
-  const modeloUsado = (document.getElementById('modelo-usado') as HTMLInputElement)?.value;
-  const anioUsado = (document.getElementById('anio-usado') as HTMLInputElement)?.value;
-  const kilometros = (document.getElementById('kilometros') as HTMLInputElement)?.value;
-  const valorEstimado = (document.getElementById('valor-estimado') as HTMLInputElement)?.value;
-  const observaciones = (document.getElementById('observaciones') as HTMLTextAreaElement)?.value;
-
-  if (!nombreVehiculo || !valorMovil) {
-    alert('Por favor completá al menos el nombre del vehículo y el valor móvil');
-    return;
-  }
-
-  // Crear array de cuotas en el formato esperado
-  const cuotasValidas = [];
-  if (cuota2a12) cuotasValidas.push({ cantidad: '2-12', valor: cuota2a12 });
-  if (cuota13a84) cuotasValidas.push({ cantidad: '13-84', valor: cuota13a84 });
-
-  const data = {
-    nombreVehiculo,
-    valorMinimo: valorMovil, // Cambiar de valorMovil a valorMinimo
-    anticipo,
-    bonificacionCuota: cuota1, // Usar cuota1 como bonificación
-    cuotas: cuotasValidas, // Usar el array de cuotas
-    adjudicacion,
-    marcaModelo: modeloUsado,
-    anio: anioUsado,
-    kilometros,
-    valorEstimado,
-    observaciones,
-    vendedor: currentUser?.name || 'Vendedor',
-    cliente: leadParaPresupuesto.nombre,
-    telefono: leadParaPresupuesto.telefono
+  if (!leadParaPresupuesto || generandoPdf) return;
+  const campo = (id: string) => ((document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null)?.value || '').trim();
+  const imagenCargada = (id: string) => {
+    const img = document.getElementById(id) as HTMLImageElement | null;
+    return img && !img.classList.contains('hidden') && img.src.startsWith('data:image') ? img.src : '';
   };
 
+  const vehiculo = campo('plan-pensado');
+  const valor = campo('valor-plan');
+  if (!vehiculo || !valor) {
+    avisar('Completá al menos el nombre del vehículo y el valor.', 'error');
+    return;
+  }
+  const cuotas = [
+    { tramo: '2 a 12', valor: campo('cuota-2-12') },
+    { tramo: '13 a 84', valor: campo('cuota-13-84') },
+  ].filter((c) => c.valor);
+
+  setGenerandoPdf(true);
   try {
-    await generarPresupuestoPDF(data as any);
-    
-    const enviarWhatsApp = confirm('PDF generado exitosamente. ¿Querés enviarlo por WhatsApp?');
-    
-    if (enviarWhatsApp) {
-      const phoneNumber = leadParaPresupuesto.telefono.replace(/\D/g, '');
-      const mensaje = `Hola ${leadParaPresupuesto.nombre}! 👋\n\nTe acabo de generar el presupuesto personalizado del ${nombreVehiculo}.\n\nTe lo descargué en PDF para que lo puedas revisar con tranquilidad.\n\n¿Tenés alguna consulta sobre el presupuesto? Estoy para ayudarte! 😊`;
-      
-      const whatsappUrl = `https://wa.me/${phoneNumber}?text=${encodeURIComponent(mensaje)}`;
-      window.open(whatsappUrl, '_blank');
-    }
-    
+    await generarPresupuestoPDF({
+      cliente: leadParaPresupuesto.nombre,
+      telefono: leadParaPresupuesto.telefono,
+      vendedor: currentUser?.name || '',
+      empresa: nombreMarca,
+      vehiculo,
+      valor,
+      anticipo: campo('anticipo'),
+      cuota1: campo('cuota-1-valor'),
+      cuotas,
+      adjudicacion: campo('adjudicacion'),
+      usado: { modelo: campo('modelo-usado'), anio: campo('anio-usado'), kilometros: campo('kilometros'), valor: campo('valor-estimado') },
+      observaciones: campo('observaciones'),
+      imagenes: [1, 2, 3].map((n) => imagenCargada(`preview-${n}`)).filter(Boolean),
+      imagenCotizador: imagenCargada('preview-cotizador') || undefined,
+    });
+
+    const lead = leadParaPresupuesto;
     setShowPresupuestoPersonalizadoModal(false);
     setLeadParaPresupuesto(null);
-    
+    const enviarWhatsApp = await confirmar({
+      titulo: 'PDF descargado',
+      texto: '¿Querés abrir WhatsApp para mandárselo al cliente? Vas a tener que adjuntar el PDF desde tus descargas.',
+      confirmarTexto: 'Abrir WhatsApp',
+    });
+    if (enviarWhatsApp) {
+      const mensaje = `Hola ${lead.nombre}! 👋\n\nTe preparé el presupuesto del ${vehiculo}. Te lo adjunto en PDF para que lo revises con tranquilidad.\n\n¿Tenés alguna consulta? Estoy para ayudarte 😊`;
+      window.open(`https://wa.me/${telefonoInternacional(lead.telefono)}?text=${encodeURIComponent(mensaje)}`, '_blank');
+    }
   } catch (error) {
-    console.error('Error al generar PDF:', error);
-    alert('Error al generar el presupuesto. Por favor intentá de nuevo.');
+    avisar(mensajeDeError(error, 'No se pudo generar el PDF. Revisá las imágenes e intentá de nuevo.'), 'error');
+  } finally {
+    setGenerandoPdf(false);
   }
 };
   // ===== Funciones para filtrar y ordenar usuarios =====
@@ -974,7 +854,7 @@ const handleGenerarPresupuestoPDF = async (): Promise<void> => {
     // Aplicar filtro de búsqueda
     if (userSearchText.trim()) {
       const searchLower = userSearchText.toLowerCase().trim();
-      filteredUsers = filteredUsers.filter((u: any) => {
+      filteredUsers = filteredUsers.filter((u) => {
         const manager = u.reportsTo ? userById.get(u.reportsTo) : null;
         return (
           u.name.toLowerCase().includes(searchLower) ||
@@ -988,10 +868,10 @@ const handleGenerarPresupuestoPDF = async (): Promise<void> => {
     // Aplicar filtro por equipo
     if (selectedTeamFilter !== "todos") {
       if (selectedTeamFilter === "sin_equipo") {
-        filteredUsers = filteredUsers.filter((u: any) => !u.reportsTo);
+        filteredUsers = filteredUsers.filter((u) => !u.reportsTo);
       } else {
         const teamUserIds = getTeamUserIds(selectedTeamFilter);
-        filteredUsers = filteredUsers.filter((u: any) => 
+        filteredUsers = filteredUsers.filter((u) => 
           teamUserIds.includes(u.id) || u.id.toString() === selectedTeamFilter
         );
       }
@@ -999,15 +879,15 @@ const handleGenerarPresupuestoPDF = async (): Promise<void> => {
 
     // Aplicar filtro por rol
     if (selectedRoleFilter !== "todos") {
-      filteredUsers = filteredUsers.filter((u: any) => u.role === selectedRoleFilter);
+      filteredUsers = filteredUsers.filter((u) => u.role === selectedRoleFilter);
     }
 
     // Ordenar según criterio seleccionado
-    filteredUsers.sort((a: any, b: any) => {
+    filteredUsers.sort((a, b) => {
       switch (userSortBy) {
         case "name":
           return a.name.localeCompare(b.name);
-        case "role":
+        case "role": {
           const roleOrder = ["owner", "director", "gerente", "supervisor", "vendedor"];
           const aRoleIndex = roleOrder.indexOf(a.role);
           const bRoleIndex = roleOrder.indexOf(b.role);
@@ -1015,7 +895,8 @@ const handleGenerarPresupuestoPDF = async (): Promise<void> => {
             return aRoleIndex - bRoleIndex;
           }
           return a.name.localeCompare(b.name);
-        case "team":
+        }
+        case "team": {
           const aManager = a.reportsTo ? userById.get(a.reportsTo) : null;
           const bManager = b.reportsTo ? userById.get(b.reportsTo) : null;
           const aTeam = aManager?.name || "Sin equipo";
@@ -1024,12 +905,13 @@ const handleGenerarPresupuestoPDF = async (): Promise<void> => {
             return aTeam.localeCompare(bTeam);
           }
           return a.name.localeCompare(b.name);
+        }
         case "performance":
           if (a.role === "vendedor" && b.role === "vendedor") {
             const aLeads = leads.filter((l) => l.vendedor === a.id);
             const bLeads = leads.filter((l) => l.vendedor === b.id);
-            const aVentas = aLeads.filter((l) => l.estado === "vendido").length;
-            const bVentas = bLeads.filter((l) => l.estado === "vendido").length;
+            const aVentas = aLeads.filter((l) => esGanada(l.estado)).length;
+            const bVentas = bLeads.filter((l) => esGanada(l.estado)).length;
             if (aVentas !== bVentas) {
               return bVentas - aVentas; // Mayor ventas primero
             }
@@ -1076,7 +958,9 @@ const getFilteredAndSearchedLeads = () => {
       const supIds = [supId, ...getDescendantUserIds(supId, childrenIndex)];
       filteredLeads = filteredLeads.filter((l) => l.vendedor && supIds.includes(l.vendedor));
     }
-    if (selectedVendedorFilter) {
+    if (selectedVendedorFilter === 0) {
+      filteredLeads = filteredLeads.filter((l) => !l.vendedor);
+    } else if (selectedVendedorFilter !== null) {
       filteredLeads = filteredLeads.filter((l) => l.vendedor === selectedVendedorFilter);
     }
     if (selectedEstadoFilter === PARA_ATENDER) {
@@ -1198,7 +1082,7 @@ useEffect(() => {
   const getActiveFiltersCount = () => {
     let count = 0;
     if (searchText.trim()) count++;
-    if (selectedVendedorFilter) count++;
+    if (selectedVendedorFilter !== null) count++;
     if (selectedEstadoFilter) count++;
     if (selectedFuenteFilter) count++;
     if (selectedGerenteFilter) count++;
@@ -1212,7 +1096,7 @@ useEffect(() => {
     if (!currentUser) return [];
 
     const visibleUsers = getVisibleUsers();
-    return visibleUsers.filter((u: any) => u.role === "vendedor" && u.active);
+    return visibleUsers.filter((u) => u.role === "vendedor" && u.active);
   };
 
   const openReassignModal = (lead: LeadRow) => {
@@ -1227,7 +1111,7 @@ useEffect(() => {
     try {
       await apiUpdateLead(
         leadToReassign.id,
-        { vendedor: selectedVendorForReassign } as any
+        { vendedor: selectedVendorForReassign }
       );
 
       setLeads((prev) =>
@@ -1279,14 +1163,14 @@ useEffect(() => {
   
   const handleBulkReassign = async () => {
     if (bulkReassignVendorId === undefined) {
-      alert("Selecciona un vendedor");
+      avisar("Selecciona un vendedor");
       return;
     }
 
     const leadsToReassign = Array.from(selectedLeads);
     
     if (leadsToReassign.length === 0) {
-      alert("No hay leads seleccionados");
+      avisar("No hay leads seleccionados");
       return;
     }
 
@@ -1294,11 +1178,11 @@ useEffect(() => {
       bulkReassignVendorId ? userById.get(bulkReassignVendorId)?.name : "Sin asignar"
     }?`;
     
-    if (!confirm(confirmMsg)) return;
+    if (!(await confirmar(confirmMsg))) return;
 
     try {
       const promises = leadsToReassign.map(leadId =>
-        apiUpdateLead(leadId, { vendedor: bulkReassignVendorId } as any)
+        apiUpdateLead(leadId, { vendedor: bulkReassignVendorId })
       );
       
       await Promise.all(promises);
@@ -1336,21 +1220,21 @@ useEffect(() => {
       
     } catch (error) {
       console.error('Error en reasignación masiva:', error);
-      alert('Error al reasignar los leads. Por favor intenta nuevamente.');
+      avisar('Error al reasignar los leads. Por favor intenta nuevamente.');
     }
   };
 
   // ===== Notas internas y recordatorios: viven en el backend =====
-  const mapNotaApi = (n: any): NotaInterna => ({
+  const mapNotaApi = (n: NotaApi): NotaInterna => ({
     id: n.id,
-    leadId: n.lead_id ?? n.leadId,
+    leadId: n.lead_id ?? n.leadId ?? 0,
     texto: n.texto,
     usuario: n.usuario || "Usuario",
-    userId: n.user_id ?? n.userId,
+    userId: n.user_id ?? n.userId ?? 0,
     timestamp: n.timestamp,
   });
 
-  const mapRecordatorioApi = (r: any) => ({
+  const mapRecordatorioApi = (r: RecordatorioApi) => ({
     id: r.id,
     fecha: String(r.fecha).slice(0, 10),
     hora: String(r.hora).slice(0, 5),
@@ -1432,7 +1316,7 @@ useEffect(() => {
     const descripcion = (document.getElementById("recordatorio-desc") as HTMLTextAreaElement)?.value?.trim();
 
     if (!fecha || !hora || !descripcion) {
-      alert("Por favor completa todos los campos del recordatorio");
+      avisar("Por favor completa todos los campos del recordatorio");
       return;
     }
 
@@ -1451,20 +1335,20 @@ useEffect(() => {
       setShowAddRecordatorioModal(false);
     } catch (e) {
       console.error("Error creando recordatorio:", e);
-      alert("No se pudo guardar el recordatorio. Probá de nuevo.");
+      avisar("No se pudo guardar el recordatorio. Probá de nuevo.");
     }
   };
 const handleEliminarRecordatorio = async (leadId: number, recordatorioId: number) => {
-  if (!confirm("¿Eliminar este recordatorio?")) return;
+  if (!(await confirmar({ titulo: "¿Eliminar este recordatorio?", confirmarTexto: 'Eliminar', peligro: true }))) return;
   try {
     await api.delete(`/recordatorios/recordatorios/${recordatorioId}`);
     actualizarLeadLocal(leadId, (l) => ({
       ...l,
       recordatorios: l.recordatorios?.filter((r) => r.id !== recordatorioId),
     }));
-  } catch (e: any) {
+  } catch (e) {
     console.error("Error eliminando recordatorio:", e);
-    alert(e?.response?.data?.error || "No se pudo eliminar el recordatorio");
+    avisar(mensajeDeError(e, "No se pudo eliminar el recordatorio"));
   }
 };
 // Función para calcular cuotas
@@ -1512,7 +1396,7 @@ const handleToggleRecordatorio = async (leadId: number, recordatorioId: number) 
       ...l,
       recordatorios: l.recordatorios?.map((r) => (r.id === recordatorioId ? { ...r, completado: !completado } : r)),
     }));
-    alert("No se pudo actualizar el recordatorio");
+    avisar("No se pudo actualizar el recordatorio");
   }
 };
 
@@ -1648,7 +1532,8 @@ const generarTareasAutomaticas = (leads: LeadRow[]): TareaSeguimiento[] => {
   });
 };
 
-useEffect(() => {
+// Las tareas automáticas se recalculan cuando cambian los leads o el usuario (no con cada filtro)
+const regenerarTareasAutomaticas = useEvento(() => {
   if (currentUser && leads.length > 0) {
     const leadsFiltrados = getFilteredLeads();
     const tareasGeneradas = generarTareasAutomaticas(leadsFiltrados);
@@ -1667,10 +1552,11 @@ useEffect(() => {
       return [...tareasManules, ...tareasAutomaticas];
     });
   }
-}, [leads, currentUser]);
+});
+useEffect(() => { regenerarTareasAutomaticas(); }, [leads, currentUser, regenerarTareasAutomaticas]);
 
 // ===== Tareas asignadas: viven en el backend (/api/tareas) =====
-const mapTareaApi = (t: any): TareaSeguimiento => ({
+const mapTareaApi = (t: TareaApi): TareaSeguimiento => ({
   id: t.id,
   leadId: t.lead_id,
   asignadoA: t.asignado_a,
@@ -1682,14 +1568,14 @@ const mapTareaApi = (t: any): TareaSeguimiento => ({
   manual: true,
   createdBy: t.created_by,
   createdByName: t.creador_nombre || undefined,
-  lead: leads.find((l) => l.id === t.lead_id) || ({
+  lead: leads.find((l) => l.id === t.lead_id) || leadDesdeApi({
     id: t.lead_id,
     nombre: t.lead_nombre,
     telefono: t.lead_telefono,
     modelo: t.lead_modelo,
     estado: t.lead_estado,
-    vendedor: t.lead_vendedor,
-  } as any),
+    assigned_to: t.lead_vendedor ?? null,
+  }),
 });
 
 const cargarTareas = async () => {
@@ -1703,12 +1589,13 @@ const cargarTareas = async () => {
   }
 };
 
+const refrescarTareas = useEvento(() => { cargarTareas(); });
 useEffect(() => {
   if (!currentUser?.id) return;
-  cargarTareas();
-  const t = setInterval(cargarTareas, 60 * 1000);
+  refrescarTareas();
+  const t = setInterval(refrescarTareas, 60 * 1000);
   return () => clearInterval(t);
-}, [currentUser?.id]);
+}, [currentUser?.id, refrescarTareas]);
 
 const completarTarea = async (tareaId: number) => {
   const tarea = tareasPendientes.find(t => t.manual && t.id === tareaId);
@@ -1719,26 +1606,26 @@ const completarTarea = async (tareaId: number) => {
   try {
     // El backend valida el permiso y le avisa a quien la asignó
     await api.put(`/tareas/${tareaId}/completar`);
-  } catch (e: any) {
+  } catch (e) {
     setTareasPendientes(prev =>
       prev.map(t => (t.manual && t.id === tareaId ? { ...t, completada: false } : t))
     );
-    alert(e?.response?.data?.error || 'No se pudo completar la tarea');
+    avisar(mensajeDeError(e, 'No se pudo completar la tarea'));
   }
 };
 
 const eliminarTareaAsignada = async (tareaId: number) => {
-  if (!confirm('¿Eliminar esta tarea?')) return;
+  if (!(await confirmar({ titulo: '¿Eliminar esta tarea?', confirmarTexto: 'Eliminar', peligro: true }))) return;
   try {
     await api.delete(`/tareas/${tareaId}`);
     setTareasPendientes(prev => prev.filter(t => !(t.manual && t.id === tareaId)));
-  } catch (e: any) {
-    alert(e?.response?.data?.error || 'No se pudo eliminar la tarea');
+  } catch (e) {
+    avisar(mensajeDeError(e, 'No se pudo eliminar la tarea'));
   }
 };
 const handleAsignarTareaAVendedor = async () => {
   if (!leadParaAsignarTarea || !vendedorSeleccionadoTarea) {
-    alert('Por favor selecciona un vendedor');
+    avisar('Por favor selecciona un vendedor');
     return;
   }
 
@@ -1749,7 +1636,7 @@ const handleAsignarTareaAVendedor = async () => {
   const descripcion = (document.getElementById('tarea-descripcion') as HTMLTextAreaElement)?.value?.trim();
 
   if (!fechaLimite || !descripcion) {
-    alert('Por favor completa la fecha y descripción de la tarea');
+    avisar('Por favor completa la fecha y descripción de la tarea');
     return;
   }
 
@@ -1768,8 +1655,8 @@ const handleAsignarTareaAVendedor = async () => {
     });
     const nueva = mapTareaApi(res.data.tarea);
     setTareasPendientes(prev => [nueva, ...prev]);
-  } catch (e: any) {
-    alert(e?.response?.data?.error || 'No se pudo asignar la tarea');
+  } catch (e) {
+    avisar(mensajeDeError(e, 'No se pudo asignar la tarea'));
     return;
   }
 
@@ -1778,38 +1665,30 @@ const handleAsignarTareaAVendedor = async () => {
   setShowAsignarTareaModal(false);
   setLeadParaAsignarTarea(null);
   setVendedorSeleccionadoTarea(null);
-  alert(`✅ Tarea asignada a ${vendedor?.name}`);
+  avisar(`✅ Tarea asignada a ${vendedor?.name}`);
 };
-  // Verificar recordatorios pendientes al cargar
+  // Aviso de recordatorios que vencen ahora (hora local, una sola vez cada uno)
+  const recordatoriosAvisados = useRef<Set<number>>(new Set());
   useEffect(() => {
+    const pad = (n: number) => String(n).padStart(2, "0");
     const verificarRecordatorios = () => {
       const ahora = new Date();
-      const hoy = ahora.toISOString().split('T')[0];
-      const horaActual = ahora.toTimeString().slice(0, 5);
-
+      const hoy = `${ahora.getFullYear()}-${pad(ahora.getMonth() + 1)}-${pad(ahora.getDate())}`;
       leads.forEach((lead) => {
-        if (lead.vendedor === currentUser?.id && lead.recordatorios) {
-          lead.recordatorios.forEach((rec) => {
-            if (!rec.completado && rec.fecha === hoy && rec.hora <= horaActual) {
-              // Mostrar alerta
-              const horaRec = new Date(`${rec.fecha}T${rec.hora}`);
-              const diferencia = Math.abs(ahora.getTime() - horaRec.getTime());
-              const minutos = Math.floor(diferencia / 60000);
-
-              // Solo alertar si pasaron menos de 5 minutos
-              if (minutos < 5) {
-                alert(`🔔 RECORDATORIO: ${lead.nombre}\n\n${rec.descripcion}\n\nLead: ${lead.modelo}`);
-              }
-            }
-          });
-        }
+        if (lead.vendedor !== currentUser?.id || !lead.recordatorios) return;
+        lead.recordatorios.forEach((rec) => {
+          if (rec.completado || rec.fecha !== hoy || recordatoriosAvisados.current.has(rec.id)) return;
+          const minutos = (ahora.getTime() - new Date(`${rec.fecha}T${rec.hora}`).getTime()) / 60000;
+          // Vence ahora (hasta 5 minutos tarde): se avisa una vez
+          if (minutos >= 0 && minutos < 5) {
+            recordatoriosAvisados.current.add(rec.id);
+            avisar(`🔔 Recordatorio: ${lead.nombre}${lead.modelo ? ` (${lead.modelo})` : ""}\n${rec.descripcion}`, "info");
+          }
+        });
       });
     };
-
-    // Verificar cada minuto
     const interval = setInterval(verificarRecordatorios, 60000);
-    verificarRecordatorios(); // Verificar al cargar
-
+    verificarRecordatorios();
     return () => clearInterval(interval);
   }, [leads, currentUser]);
 
@@ -1828,78 +1707,19 @@ const handleAsignarTareaAVendedor = async () => {
       setLeadToDelete(null);
     } catch (e) {
       console.error("No pude eliminar el lead", e);
-      alert("Error al eliminar el lead. Por favor, intenta nuevamente.");
+      avisar("Error al eliminar el lead. Por favor, intenta nuevamente.");
     }
-  };
-
-  // ===== Round-robin con soporte para bots específicos =====
-  const [rrIndex, setRrIndex] = useState(0);
-
-  const getActiveVendorIdsInScope = (scopeUser?: any) => {
-    if (!scopeUser) return [] as number[];
-    const scope = getAccessibleUserIds(scopeUser);
-    return users
-      .filter(
-        (u: any) => u.role === "vendedor" && u.active && scope.includes(u.id)
-      )
-      .map((u: any) => u.id);
-  };
-
-  const getVendorsByTeam = (teamId: number | string) => {
-    // Si es un número, buscar por ID directamente
-    let manager;
-    if (typeof teamId === 'number') {
-      manager = users.find((u: any) => u.role === "gerente" && u.id === teamId);
-    } else {
-      // Si es string, buscar por nombre (retrocompatibilidad)
-      manager = users.find(
-        (u: any) =>
-          u.role === "gerente" &&
-          u.name.toLowerCase().includes(teamId.toLowerCase())
-      );
-    }
-
-    if (!manager) return [];
-
-    const descendants = getDescendantUserIds(manager.id, childrenIndex);
-    return users
-      .filter(
-        (u: any) =>
-          u.role === "vendedor" && u.active && descendants.includes(u.id)
-      )
-      .map((u: any) => u.id);
-  };
-
-  const pickNextVendorId = (scopeUser?: any, botSource?: string) => {
-    let pool: number[] = [];
-
-    if (botSource && botConfig[botSource]) {
-      const botConf = botConfig[botSource];
-      if (botConf.targetTeam) {
-        pool = getVendorsByTeam(botConf.targetTeam);
-      } else {
-        pool = getActiveVendorIdsInScope(scopeUser || currentUser);
-      }
-    } else {
-      pool = getActiveVendorIdsInScope(scopeUser || currentUser);
-    }
-
-    if (pool.length === 0) return null;
-    const id = pool[rrIndex % pool.length];
-    setRrIndex((i) => i + 1);
-    return id;
   };
 
   // ===== Alertas: se guardan en la base (tabla alertas) =====
   // Las de ranking se calculan en cada navegador, así que quedan locales
   // (si se guardaran, cada usuario conectado generaría la misma alerta).
   const [alerts, setAlerts] = useState<Alert[]>([]);
-  const nextAlertId = useRef(-1);
 
   const cargarAlertas = async () => {
     try {
       const res = await api.get("/alertas", { params: { limit: 50 } });
-      const mapped: Alert[] = (res.data.alertas || []).map((a: any) => ({
+      const mapped: Alert[] = ((res.data.alertas || []) as AlertaApi[]).map((a) => ({
         id: a.id,
         userId: a.user_id,
         type: a.type,
@@ -1915,14 +1735,6 @@ const handleAsignarTareaAVendedor = async () => {
   };
 
   const pushAlert = (userId: number, type: Alert["type"], message: string) => {
-    if (type === "ranking_change") {
-      if (userId !== currentUser?.id) return;
-      setAlerts((prev) => [
-        ...prev,
-        { id: nextAlertId.current--, userId, type, message, ts: new Date().toISOString(), read: false },
-      ]);
-      return;
-    }
     api
       .post("/alertas", { userId, type, message })
       .then(() => { if (userId === currentUser?.id) cargarAlertas(); })
@@ -1947,23 +1759,11 @@ const handleAsignarTareaAVendedor = async () => {
     const t = setInterval(cargarAlertas, 60 * 1000);
     return () => clearInterval(t);
   }, [currentUser?.id]);
-const pushAlertToChain = (
-  vendorId: number,
-  type: Alert["type"],
-  message: string
-) => {
-  pushAlert(vendorId, type, message);
-  const sup = users.find((u: any) => u.id === userById.get(vendorId)?.reportsTo);
-  if (sup) pushAlert(sup.id, type, message);
-  const gerente = sup ? users.find((u: any) => u.id === sup.reportsTo) : null;
-  if (gerente) pushAlert(gerente.id, type, message);
-};// Usar las alertas en el navbar para mostrar contador
+
+  // Usar las alertas en el navbar para mostrar contador
   const unreadAlerts = alerts.filter(a => a.userId === currentUser?.id && !a.read).length;
   // ===== Filtrados y ranking =====
-  const visibleUserIds = useMemo(
-    () => getAccessibleUserIds(currentUser),
-    [currentUser, users]
-  );
+  const visibleUserIds = getAccessibleUserIds(currentUser);
 
   const getFilteredLeads = () => {
     if (!currentUser) return [] as LeadRow[];
@@ -1974,104 +1774,10 @@ const pushAlertToChain = (
     );
   };
 
-  const getRanking = () => {
-    const vendedores = users.filter((u: any) => u.role === "vendedor");
-    return vendedores
-      .map((v: any) => {
-        const ventas = leads.filter(
-          (l) => l.vendedor === v.id && l.estado === "vendido"
-        ).length;
-        const leadsAsignados = leads.filter((l) => l.vendedor === v.id).length;
-        return {
-          id: v.id,
-          nombre: v.name,
-          ventas,
-          leadsAsignados,
-          team: `Equipo de ${userById.get(v.reportsTo)?.name || "—"}`,
-        };
-      })
-      .sort((a, b) => b.ventas - a.ventas);
-  };
-
-  const getRankingInScope = () => {
-    const vendedores = users.filter(
-      (u: any) => u.role === "vendedor" && visibleUserIds.includes(u.id)
-    );
-    return vendedores
-      .map((v: any) => {
-        const ventas = leads.filter(
-          (l) => l.vendedor === v.id && l.estado === "vendido"
-        ).length;
-        const leadsAsignados = leads.filter((l) => l.vendedor === v.id).length;
-        return {
-          id: v.id,
-          nombre: v.name,
-          ventas,
-          leadsAsignados,
-          team: `Equipo de ${userById.get(v.reportsTo)?.name || "—"}`,
-        };
-      })
-      .sort((a, b) => b.ventas - a.ventas);
-  };
-
-  const getRankingByManagerialTeam = () => {
-    if (!currentUser) return [];
-    
-    if (currentUser.role === "vendedor") {
-      const supervisor = userById.get(currentUser.reportsTo);
-      if (!supervisor) return getRankingInScope();
-      
-      const gerente = userById.get(supervisor.reportsTo);
-      if (!gerente) return getRankingInScope();
-      
-      const teamUserIds = getDescendantUserIds(gerente.id, childrenIndex);
-      const vendedores = users.filter(
-        (u: any) => u.role === "vendedor" && teamUserIds.includes(u.id)
-      );
-      
-      return vendedores
-        .map((v: any) => {
-          const ventas = leads.filter(
-            (l) => l.vendedor === v.id && l.estado === "vendido"
-          ).length;
-          const leadsAsignados = leads.filter((l) => l.vendedor === v.id).length;
-          return {
-            id: v.id,
-            nombre: v.name,
-            ventas,
-            leadsAsignados,
-            team: `Equipo de ${gerente.name}`,
-          };
-        })
-        .sort((a, b) => b.ventas - a.ventas);
-    }
-    
-    return getRankingInScope();
-  };
-
-  const prevRankingRef = useRef(new Map<number, number>());
-  useEffect(() => {
-    const r = getRanking();
-    const curr = new Map<number, number>();
-    r.forEach((row, idx) => curr.set(row.id, idx + 1));
-    const prev = prevRankingRef.current;
-    curr.forEach((pos, vid) => {
-      const before = prev.get(vid);
-      if (before && before !== pos) {
-        const delta = before - pos;
-        const msg =
-          delta > 0
-            ? `¡Subiste ${Math.abs(delta)} puesto(s) en el ranking!`
-            : `Bajaste ${Math.abs(delta)} puesto(s) en el ranking.`;
-        pushAlertToChain(vid, "ranking_change", msg);
-      }
-    });
-    prevRankingRef.current = curr;
-  }, [leads, users, userById]);
 const getDashboardStats = (teamFilter?: string) => {
     let filteredLeads: LeadRow[];
     
-    if (teamFilter && teamFilter !== "todos" && ["owner", "director", "dueño"].includes(currentUser?.role)) {
+    if (teamFilter && teamFilter !== "todos" && ["owner", "director", "dueño"].includes(rolActual)) {
       const teamUserIds = getTeamUserIds(teamFilter);
       filteredLeads = leads.filter((l) => l.vendedor && teamUserIds.includes(l.vendedor));
     } else {
@@ -2095,7 +1801,7 @@ const getDashboardStats = (teamFilter?: string) => {
       });
     }
     
-    const vendidos = filteredLeads.filter((lead) => lead.estado === "vendido").length;
+    const vendidos = filteredLeads.filter((lead) => esGanada(lead.estado)).length;
     const conversion = filteredLeads.length > 0
       ? ((vendidos / filteredLeads.length) * 100).toFixed(1)
       : "0";
@@ -2105,7 +1811,7 @@ const getDashboardStats = (teamFilter?: string) => {
   const getSourceMetrics = (teamFilter?: string) => {
     let filteredLeads: LeadRow[];
     
-    if (teamFilter && teamFilter !== "todos" && ["owner", "director", "dueño"].includes(currentUser?.role)) {
+    if (teamFilter && teamFilter !== "todos" && ["owner", "director", "dueño"].includes(rolActual)) {
       const teamUserIds = getTeamUserIds(teamFilter);
       filteredLeads = leads.filter((l) => l.vendedor && teamUserIds.includes(l.vendedor));
     } else {
@@ -2132,7 +1838,7 @@ const getDashboardStats = (teamFilter?: string) => {
     const sourceData = Object.keys(fuentes)
       .map((source) => {
         const sourceLeads = filteredLeads.filter((lead) => lead.fuente === source);
-        const vendidos = sourceLeads.filter((lead) => lead.estado === "vendido").length;
+        const vendidos = sourceLeads.filter((lead) => esGanada(lead.estado)).length;
         const conversion = sourceLeads.length > 0
           ? ((vendidos / sourceLeads.length) * 100).toFixed(1)
           : "0";
@@ -2153,15 +1859,15 @@ const getDashboardStats = (teamFilter?: string) => {
   // Etiqueta y campos personalizados del rubro (ficha del lead)
   const guardarDatosLead = async (leadId: number, patch: { etiqueta?: string | null; campos?: Record<string, unknown> }) => {
     try {
-      const updated = await apiUpdateLead(leadId, patch as any);
+      const updated = await apiUpdateLead(leadId, patch);
       const cambios: Partial<LeadRow> = {
         ...(patch.etiqueta !== undefined ? { etiqueta: updated?.etiqueta ?? patch.etiqueta } : {}),
         ...(patch.campos !== undefined ? { campos: parseCampos(updated?.campos) ?? null } : {}),
       };
       setLeads((prev) => prev.map((l) => (l.id === leadId ? { ...l, ...cambios } : l)));
       setLeadParaNotas((prev) => (prev && prev.id === leadId ? { ...prev, ...cambios } : prev));
-    } catch (e: any) {
-      alert(e?.response?.data?.error || 'No se pudo guardar');
+    } catch (e) {
+      avisar(mensajeDeError(e, 'No se pudo guardar'));
       throw e;
     }
   };
@@ -2171,35 +1877,13 @@ const getDashboardStats = (teamFilter?: string) => {
     try {
       await api.put(`/leads/${lead.id}`, { atender_humano: false });
       setLeads((prev) => prev.map((l) => (l.id === lead.id ? { ...l, atender: null } : l)));
-    } catch (e: any) {
-      alert(e?.response?.data?.error || 'No se pudo marcar como atendido, probá de nuevo');
+    } catch (e) {
+      avisar(mensajeDeError(e, 'No se pudo marcar como atendido, probá de nuevo'));
     }
   };
 
   // ===== Acciones de Leads (API) =====
-  const mapLeadFromApi = (L: any): LeadRow => ({
-  id: L.id,
-  nombre: L.nombre,
-  telefono: L.telefono,
-  modelo: L.modelo,
-  formaPago: L.formaPago,
-  infoUsado: L.infoUsado,
-  entrega: L.entrega,
-  fecha: L.fecha || L.created_at || "",
-  estado: (L.estado || "nuevo") as LeadRow["estado"],
-  vendedor: L.assigned_to ?? null,
-  notas: L.notas || "",
-  fuente: (L.fuente || "otro") as LeadRow["fuente"],
-  etiqueta: L.etiqueta ?? null,
-        atender: Number(L.atender_humano) === 1 ? { motivo: L.atender_motivo ?? null, desde: L.atender_desde ?? null } : null,
-  campos: parseCampos(L.campos),
-  historial: L.historial || [],
-  created_by: L.created_by || null,
-  created_at: L.created_at || null,
-  last_status_change: L.last_status_change || null,
-  ...(L.notas_count !== undefined ? { notasCount: Number(L.notas_count) || 0 } : {}),
-  ...(L.notas_sin_leer !== undefined ? { notasSinLeer: Number(L.notas_sin_leer) || 0 } : {}),
-});
+  const mapLeadFromApi = leadDesdeApi;
 
   const addHistorialEntry = (leadId: number, estado: string) => {
     if (!currentUser) return;
@@ -2224,7 +1908,7 @@ const getDashboardStats = (teamFilter?: string) => {
 
   const handleUpdateLeadStatus = async (leadId: number, newStatus: string) => {
     try {
-      const updated = await apiUpdateLead(leadId, { estado: newStatus } as any);
+      const updated = await apiUpdateLead(leadId, { estado: newStatus });
       setLeads((prev) =>
         prev.map((l) => (l.id === leadId ? { ...l, ...mapLeadFromApi(updated) } : l))
       );
@@ -2240,7 +1924,7 @@ const getDashboardStats = (teamFilter?: string) => {
     observaciones: string
   ) => {
     try {
-      const updated = await apiUpdateLead(leadId, { notas: observaciones } as any);
+      const updated = await apiUpdateLead(leadId, { notas: observaciones });
       setLeads((prev) =>
         prev.map((l) => (l.id === leadId ? { ...l, ...mapLeadFromApi(updated) } : l))
       );
@@ -2306,7 +1990,7 @@ const getDashboardStats = (teamFilter?: string) => {
         ...extra.faltan,
       ].filter(Boolean);
       if (faltan.length) {
-        alert(`Por favor completá los campos obligatorios: ${faltan.join(', ')}`);
+        avisar(`Por favor completá los campos obligatorios: ${faltan.join(', ')}`);
         return;
       }
 
@@ -2317,9 +2001,11 @@ const getDashboardStats = (teamFilter?: string) => {
 
       const fuente = (document.getElementById("new-fuente") as HTMLSelectElement)?.value || "creado_por";
 
+      // Automático: lo elige el servidor con el mismo reparto que los leads que
+      // entran solos (porcentajes y pausas de Distribución).
       let vendedor_id: number | null = null;
       if (autoAssign) {
-        vendedor_id = pickNextVendorId(currentUser) ?? null;
+        vendedor_id = null;
       } else {
         if (vendedor_idSel) {
           const selectedVendor = users.find(u => u.id === vendedor_idSel);
@@ -2328,33 +2014,12 @@ const getDashboardStats = (teamFilter?: string) => {
           if (selectedVendor && selectedVendor.active && availableVendors.some(v => v.id === vendedor_idSel)) {
             vendedor_id = vendedor_idSel;
           } else {
-            alert("El vendedor seleccionado no está disponible. Por favor selecciona otro vendedor o usa la asignación automática.");
+            avisar("El vendedor seleccionado no está disponible. Por favor selecciona otro vendedor o usa la asignación automática.");
             return;
           }
         } else {
           vendedor_id = null;
         }
-      }
-
-      // Determinar el equipo (ID del gerente)
-      let equipo: number | null = null;
-
-      if (vendedor_id) {
-        // Si hay vendedor asignado, usar su gerente
-        const vendedorAsignado = users.find(u => u.id === vendedor_id);
-        if (vendedorAsignado) {
-          equipo = getUserManagerId(vendedorAsignado);
-        }
-      } else {
-        // Si no hay vendedor, usar el gerente del usuario actual
-        equipo = getUserManagerId(currentUser);
-      }
-
-      // Si no se pudo determinar el equipo, usar el primer gerente disponible
-      // (una PyME chica puede no tener gerentes: el lead se crea igual)
-      if (!equipo) {
-        const primerGerente = users.find(u => u.role === 'gerente' && u.active !== false);
-        if (primerGerente) equipo = primerGerente.id;
       }
 
       const leadData = {
@@ -2371,10 +2036,10 @@ const getDashboardStats = (teamFilter?: string) => {
         fuente,
         fecha: fecha || new Date().toISOString().split('T')[0],
         vendedor: vendedor_id,
-        equipo: equipo,
+        sin_asignar: !autoAssign && !vendedor_id,
       };
 
-      const created = await apiCreateLead(leadData as any);
+      const created = await apiCreateLead(leadData);
       const mapped = mapLeadFromApi(created);
       recentlyCreatedIds.current.add(mapped.id);
       
@@ -2396,12 +2061,11 @@ const getDashboardStats = (teamFilter?: string) => {
       limpiarCamposNuevoLead();
 
       addHistorialEntry(mapped.id, `Creado por ${currentUser?.name}`);
-      alert("Lead creado exitosamente");
-      setCreatingLead(false);
-      
-    } catch (e: any) {
-      console.error("Error completo al crear el lead:", e);
-      alert(`Error al crear el lead: ${e?.response?.data?.error || e?.message || 'Error desconocido'}`);
+      const asignado = mapped.vendedor ? userById.get(mapped.vendedor)?.name : null;
+      avisar(asignado ? `Lead creado y asignado a ${asignado}` : "Lead creado (sin asignar)", "ok");
+    } catch (e) {
+      avisar(mensajeDeError(e, "No se pudo crear el lead. Probá de nuevo."), "error");
+    } finally {
       setCreatingLead(false);
     }
   };
@@ -2423,12 +2087,12 @@ const getVendedoresBajoLider = (liderId: number) => {
 // ===== REASIGNACIÓN MASIVA =====
 const handleReasignacionMasiva = async () => {
   if (selectedLeads.size === 0) {
-    alert("Selecciona al menos un lead para reasignar");
+    avisar("Selecciona al menos un lead para reasignar");
     return;
   }
 
   if (!equipoDestinoReasignacion) {
-    alert("Selecciona un gerente/supervisor");
+    avisar("Selecciona un gerente/supervisor");
     return;
   }
 
@@ -2440,7 +2104,7 @@ const handleReasignacionMasiva = async () => {
     const vendedoresDelGerente = getVendedoresBajoLider(gerenteId);
 
     if (vendedoresDelGerente.length === 0) {
-      alert("Este equipo no tiene vendedores activos asignados");
+      avisar("Este equipo no tiene vendedores activos asignados");
       return;
     }
 
@@ -2463,7 +2127,7 @@ const handleReasignacionMasiva = async () => {
           vendedor: vendedorAsignado.id,
           estado: 'rellamado',
           fecha: hoy,
-        } as any);
+        });
         ok++;
       } catch (e) {
         console.error(`No se pudo reasignar lead ${leadId}:`, e);
@@ -2488,54 +2152,35 @@ const handleReasignacionMasiva = async () => {
 
     const gerenteNombre = users.find(u => u.id === gerenteId)?.name || 'gerente';
     if (fallidos.length === 0) {
-      alert(`✅ ${ok} leads reasignados equitativamente a los vendedores de ${gerenteNombre}`);
+      avisar(`✅ ${ok} leads reasignados equitativamente a los vendedores de ${gerenteNombre}`);
     } else {
-      alert(`⚠️ ${ok} reasignados a ${gerenteNombre}. ${fallidos.length} fallaron (IDs: ${fallidos.join(', ')}). Revisá la consola.`);
+      avisar(`⚠️ ${ok} reasignados a ${gerenteNombre}. ${fallidos.length} fallaron (IDs: ${fallidos.join(', ')}). Revisá la consola.`);
     }
   } catch (error) {
     console.error("Error en reasignación masiva:", error);
-    alert("Error al reasignar leads");
+    avisar("Error al reasignar leads");
   }
 };
 
-  // ===== Calendario (UI local) =====
-  const visibleUsers = useMemo(() => (currentUser ? getVisibleUsers() : []), [currentUser, users]);
-  const eventsForSelectedUser = useMemo(() => {
+  // ===== Agenda: recordatorios guardados en el servidor (no hay eventos sueltos) =====
+  const visibleUsers = currentUser ? getVisibleUsers() : [];
+  const agenda = useMemo(() => {
     const uid = selectedCalendarUserId || currentUser?.id;
-    return events
-      .filter((e) => e.userId === uid)
-      .sort((a, b) => ((a.date + (a.time || "")) > (b.date + (b.time || "")) ? 1 : -1));
-  }, [events, selectedCalendarUserId, currentUser]);
+    const items: { lead: LeadRow; rec: NonNullable<LeadRow["recordatorios"]>[number] }[] = [];
+    for (const lead of leads) {
+      if (lead.vendedor !== uid || !lead.recordatorios) continue;
+      for (const rec of lead.recordatorios) if (!rec.completado) items.push({ lead, rec });
+    }
+    return items.sort((x, y) => (`${x.rec.fecha} ${x.rec.hora}` > `${y.rec.fecha} ${y.rec.hora}` ? 1 : -1));
+  }, [leads, selectedCalendarUserId, currentUser]);
   const formatterEs = new Intl.DateTimeFormat("es-AR", {
     weekday: "long",
     day: "2-digit",
     month: "long",
   });
 
-  const createEvent = () => {
-    const title = (document.getElementById("ev-title") as HTMLInputElement).value;
-    const date = (document.getElementById("ev-date") as HTMLInputElement).value;
-    const time = (document.getElementById("ev-time") as HTMLInputElement).value;
-    const userId = parseInt((document.getElementById("ev-user") as HTMLSelectElement).value, 10);
-    if (title && date && userId) {
-      setEvents((prev) => [
-        ...prev,
-        {
-          id: Math.max(0, ...prev.map((e: any) => e.id)) + 1,
-          title,
-          date,
-          time: time || "09:00",
-          userId,
-        },
-      ]);
-      setShowNewEventModal(false);
-    }
-  };
-  const deleteEvent = (id: number) =>
-    setEvents((prev) => prev.filter((e: any) => e.id !== id));
-
   // ===== Gestión de Usuarios (API) =====
-  const validRolesByUser = (user: any) => {
+  const validRolesByUser = (user: Usuario | null) => {
     if (!user) return [];
     switch (user.role) {
       case "owner":
@@ -2548,21 +2193,27 @@ const handleReasignacionMasiva = async () => {
         return [];
     }
   };
+  /**
+   * A quién puede reportar alguien de este rol: usuarios activos de rango más
+   * alto, y si quien edita es gerente, solo él o gente de su equipo (igual que
+   * valida el backend). Primero el de rango más cercano (vendedor → supervisor).
+   */
   const validManagersByRole = (role: string) => {
-    switch (role) {
-      case "owner":
-        return [];
-      case "director":
-        return users.filter((u: any) => u.role === "owner");
-      case "gerente":
-        return users.filter((u: any) => u.role === "director");
-      case "supervisor":
-        return users.filter((u: any) => u.role === "gerente");
-      case "vendedor":
-        return users.filter((u: any) => u.role === "supervisor");
-      default:
-        return [];
-    }
+    const RANGO: Record<string, number> = { owner: 0, dueño: 0, director: 1, gerente: 2, supervisor: 3, vendedor: 4 };
+    if (role === "owner" || !currentUser) return [];
+    const equipo = ["owner", "dueño", "director"].includes(currentUser.role)
+      ? null
+      : new Set<number>([currentUser.id, ...getDescendantUserIds(currentUser.id, childrenIndex)]);
+    return users
+      .filter((u) => !!Number(u.active ?? 1) && (RANGO[u.role] ?? 9) < (RANGO[role] ?? 9) && (equipo === null || equipo.has(u.id)) && u.id !== editingUser?.id)
+      .sort((x, y) => (RANGO[y.role] ?? 9) - (RANGO[x.role] ?? 9) || String(x.name).localeCompare(String(y.name)));
+  };
+
+  /** Roles que se ofrecen en el modal: uno mismo no se cambia el rol. */
+  const rolesParaModal = (u: Usuario | null): string[] => {
+    if (u && u.id === currentUser?.id) return [u.role];
+    const lista = validRolesByUser(currentUser);
+    return u && !lista.includes(u.role) ? [u.role, ...lista] : lista;
   };
 
   const openCreateUser = () => {
@@ -2575,45 +2226,55 @@ const handleReasignacionMasiva = async () => {
     setShowUserModal(true);
   };
 
-  const openEditUser = (u: any) => {
+  const openEditUser = (u: Usuario) => {
     setEditingUser(u);
-    const roleCurrent = u.role as typeof modalRole;
-    const availableRoles: string[] =
-      currentUser.role === "owner" && u.id === currentUser?.id
-        ? ["owner", ...validRolesByUser(currentUser)]
-        : validRolesByUser(currentUser);
-    const roleToSet = availableRoles.includes(roleCurrent)
-      ? roleCurrent
-      : (availableRoles[0] as any);
-    const validManagers = validManagersByRole(roleToSet);
-    setModalRole(roleToSet as any);
-    setModalReportsTo(
-      roleToSet === "owner" ? null : u.reportsTo ?? validManagers[0]?.id ?? null
-    );
+    setModalRole(u.role as typeof modalRole);
+    const jefes = validManagersByRole(u.role);
+    setModalReportsTo(u.role === "owner" ? null : u.reportsTo ?? jefes[0]?.id ?? null);
     setShowUserModal(true);
   };
 
   const saveUser = async () => {
+    if (guardandoUsuario) return;
     const name = (document.getElementById("u-name") as HTMLInputElement).value.trim();
     const email = (document.getElementById("u-email") as HTMLInputElement).value.trim();
     const password = (document.getElementById("u-pass") as HTMLInputElement).value;
     const active = (document.getElementById("u-active") as HTMLInputElement).checked;
 
     if (!name || !email) {
-      alert("Nombre y email son obligatorios");
+      avisar("Nombre y email son obligatorios");
       return;
     }
     
     if (password && password.length < 8) {
-      alert("La contraseña tiene que tener al menos 8 caracteres");
+      avisar("La contraseña tiene que tener al menos 8 caracteres");
       return;
     }
 
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      avisar("El email no es válido", "error");
+      return;
+    }
     const finalReportsTo = modalRole === "owner" ? null : modalReportsTo ?? null;
+    if (modalRole !== "owner" && !finalReportsTo) {
+      avisar("Elegí a quién reporta", "error");
+      return;
+    }
+    // Destildar "activo" es dar de baja: sus leads abiertos se reparten
+    if (editingUser && !!Number(editingUser.active ?? 1) && !active) {
+      const ok = await confirmar({
+        titulo: `¿Dar de baja a ${editingUser.name}?`,
+        texto: "No va a poder entrar más y sus leads abiertos se reparten automáticamente entre los vendedores disponibles.",
+        confirmarTexto: "Dar de baja",
+        peligro: true,
+      });
+      if (!ok) return;
+    }
 
+    setGuardandoUsuario(true);
     try {
       if (editingUser) {
-        const updateData: any = {
+        const updateData: Partial<Usuario> & { password?: string } = {
           name,
           email,
           role: modalRole,
@@ -2626,7 +2287,10 @@ const handleReasignacionMasiva = async () => {
         }
 
         const updated = await apiUpdateUser(editingUser.id, updateData);
-        setUsers((prev) => prev.map((u: any) => (u.id === editingUser.id ? updated : u)));
+        setUsers((prev) => prev.map((u) => (u.id === editingUser.id ? updated : u)));
+        // Si se dio de baja, sus leads cambiaron de dueño
+        if (!!Number(editingUser.active ?? 1) && !active) setLeads((await listLeads()).map(leadDesdeApi));
+        avisar("Usuario guardado", "ok");
       } else {
         // Sin contraseña: el backend le manda una invitación por email para que la elija
         const createData = {
@@ -2638,58 +2302,67 @@ const handleReasignacionMasiva = async () => {
           active: active ? 1 : 0,
         };
         
-        const created: any = await apiCreateUser(createData as any);
+        const created = await apiCreateUser(createData);
         setUsers((prev) => [...prev, created]);
         if (created?.invitacion) {
           if (!created.invitacion.enviada && created.invitacion.link) {
             mostrarLinkCopiable({ titulo: 'Usuario creado', mensaje: `No pudimos mandarle el email a ${email}. Pasale este link para que elija su contraseña:`, link: created.invitacion.link, ayuda: AYUDA_INVITACION });
           } else {
-            alert(created.invitacion.enviada
+            avisar(created.invitacion.enviada
               ? `Le mandamos a ${email} un email para que elija su contraseña.`
               : 'El usuario quedó creado pero no se pudo mandar el email de invitación. Probá "Reenviar invitación" más tarde.');
           }
         }
       }
       setShowUserModal(false);
-    } catch (e: any) {
-      console.error("No pude guardar usuario", e);
-      alert(`Error al ${editingUser ? 'actualizar' : 'crear'} usuario: ${e?.response?.data?.error || e.message}`);
+    } catch (e) {
+      avisar(mensajeDeError(e, `No se pudo ${editingUser ? "guardar" : "crear"} el usuario. Probá de nuevo.`), "error");
+    } finally {
+      setGuardandoUsuario(false);
     }
   };
 
-  const openDeleteConfirm = (user: any) => {
-    if (user.role === "owner") {
-      alert("No podés eliminar al Dueño.");
-      return;
-    }
-    
-    const hasChildren = users.some((u: any) => u.reportsTo === user.id);
-    if (hasChildren) {
-      alert("No se puede eliminar: el usuario tiene integrantes a cargo. Primero reasigne o elimine a sus subordinados.");
-      return;
-    }
-
-    const hasAssignedLeads = leads.some((l) => l.vendedor === user.id);
-    if (hasAssignedLeads) {
-      alert("No se puede eliminar: el usuario tiene leads asignados. Primero reasigne todos sus leads a otros vendedores.");
-      return;
-    }
-
+  const openDeleteConfirm = async (user: Usuario) => {
     setUserToDelete(user);
+    setBajaPrevia(null);
     setShowDeleteConfirmModal(true);
+    try {
+      setBajaPrevia(await previaBaja(user.id));
+    } catch (e) {
+      setShowDeleteConfirmModal(false);
+      setUserToDelete(null);
+      avisar(mensajeDeError(e, "No se pudo consultar qué pasa con sus leads. Probá de nuevo."), "error");
+    }
+  };
+
+  const cerrarBaja = () => {
+    if (dandoDeBaja) return;
+    setShowDeleteConfirmModal(false);
+    setUserToDelete(null);
+    setBajaPrevia(null);
   };
 
   const confirmDeleteUser = async () => {
-    if (!userToDelete) return;
-
+    if (!userToDelete || dandoDeBaja) return;
+    setDandoDeBaja(true);
     try {
-      await apiDeleteUser(userToDelete.id);
-      setUsers((prev) => prev.filter((u: any) => u.id !== userToDelete.id));
+      const r = await darDeBaja(userToDelete.id);
+      // Sus leads cambiaron de dueño y su equipo de jefe: se recarga todo
+      const [uu, ll] = await Promise.all([listUsers(), listLeads()]);
+      setUsers(uu);
+      setLeads(ll.map(leadDesdeApi));
       setShowDeleteConfirmModal(false);
       setUserToDelete(null);
+      setBajaPrevia(null);
+      const partes = [`${userToDelete.name} quedó dado de baja.`];
+      if (r.reasignados) partes.push(`${r.reasignados} ${r.reasignados === 1 ? "lead pasó" : "leads pasaron"} a otros vendedores.`);
+      if (r.sin_destino) partes.push(`${r.sin_destino} quedaron sin asignar: no había a quién pasarlos.`);
+      if (r.subordinados_movidos) partes.push(`Su equipo pasó a reportarle a su jefe.`);
+      avisar(partes.join(" "), r.sin_destino ? "info" : "ok");
     } catch (e) {
-      console.error("No pude eliminar usuario", e);
-      alert("Error al eliminar el usuario. Por favor, intenta nuevamente.");
+      avisar(mensajeDeError(e, "No se pudo dar de baja. Probá de nuevo."), "error");
+    } finally {
+      setDandoDeBaja(false);
     }
   };
 // Agregar estas funciones antes del return final
@@ -2701,7 +2374,7 @@ const handleAgregarNota = async () => {
   const textoNota = textarea?.value?.trim();
 
   if (!textoNota) {
-    alert("Escribe algo en la nota");
+    avisar("Escribe algo en la nota");
     return;
   }
 
@@ -2716,12 +2389,12 @@ const handleAgregarNota = async () => {
     if (textarea) textarea.value = "";
   } catch (e) {
     console.error("Error guardando nota:", e);
-    alert("No se pudo guardar la nota. Probá de nuevo.");
+    avisar("No se pudo guardar la nota. Probá de nuevo.");
   }
 };
 
 const handleEliminarNota = async (leadId: number, notaId: number) => {
-  if (!confirm("¿Eliminar esta nota interna?")) return;
+  if (!(await confirmar({ titulo: "¿Eliminar esta nota interna?", confirmarTexto: 'Eliminar', peligro: true }))) return;
   try {
     await api.delete(`/notas/notas/${notaId}`);
     actualizarLeadLocal(leadId, (l) => ({
@@ -2729,9 +2402,9 @@ const handleEliminarNota = async (leadId: number, notaId: number) => {
       notasInternas: l.notasInternas?.filter((n) => n.id !== notaId),
       notasCount: Math.max(0, (l.notasCount || 1) - 1),
     }));
-  } catch (e: any) {
+  } catch (e) {
     console.error("Error eliminando nota:", e);
-    alert(e?.response?.data?.error || "No se pudo eliminar la nota");
+    avisar(mensajeDeError(e, "No se pudo eliminar la nota"));
   }
 };
 
@@ -2760,7 +2433,7 @@ const getProgresoMes = (vendedor_id: number) => {
     return leadMonth === month && leadYear === year;
   });
   
-  const ventasDelMes = leadsDelMes.filter(l => l.estado === 'vendido').length;
+  const ventasDelMes = leadsDelMes.filter(l => esGanada(l.estado)).length;
   
   return {
     ventas: ventasDelMes,
@@ -2853,7 +2526,7 @@ const getProgresoMes = (vendedor_id: number) => {
           <div className="text-sm text-gray-700">
             <p>{currentUser?.name || currentUser?.email}</p>
             <p className="text-blue-700">
-              {roles[currentUser?.role] || currentUser?.role}
+              {roles[rolActual] || rolActual}
             </p>
             {!currentUser?.active && (
               <p className="text-red-600 text-xs mt-1">
@@ -2867,7 +2540,7 @@ const getProgresoMes = (vendedor_id: number) => {
           </div>
           {(modulo("whatsapp_bot") || modulo("chat_whatsapp")) && (
             <WhatsAppEstado
-              onAbrir={modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(currentUser?.role)) ? () => setActiveSection("whatsapp_admin") : undefined}
+              onAbrir={modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual)) ? () => setActiveSection("whatsapp_admin") : undefined}
             />
           )}
         </div>
@@ -2877,18 +2550,18 @@ const getProgresoMes = (vendedor_id: number) => {
       { key: "dashboard", label: "Dashboard", Icon: Home },
     { key: "leads", label: voc('leads'), Icon: Users },
     { key: "tareas", label: "Mis Tareas", Icon: Bell, badge: tareasPendientes.filter(t => !t.completada && t.prioridad === 'alta' && (currentUser?.role !== 'vendedor' || t.asignadoA === currentUser?.id)).length },
-    { key: "calendar", label: "Calendario", Icon: Calendar },
+    { key: "calendar", label: "Agenda", Icon: Calendar },
     ...(modulo("ranking") ? [{ key: "ranking", label: "Ranking", Icon: Trophy }] : []),
     
     // Gestión de Metas
-    ...(modulo("metas") && (["supervisor", "gerente", "director", "owner"].includes(currentUser?.role))
+    ...(modulo("metas") && (["supervisor", "gerente", "director", "owner"].includes(rolActual))
       ? [{ key: "metas", label: "Gestión de Metas", Icon: Target }]
       : []),
     
-    ...(["supervisor", "gerente", "director", "owner"].includes(currentUser?.role)
+    ...(["supervisor", "gerente", "director", "owner"].includes(rolActual)
       ? [{ key: "team", label: "Mi Equipo", Icon: UserCheck }]
       : []),
-    ...(modulo("asignar_tareas") && (["supervisor", "gerente", "director", "owner"].includes(currentUser?.role))
+    ...(modulo("asignar_tareas") && (["supervisor", "gerente", "director", "owner"].includes(rolActual))
   ? [{
       key: "asignar_tareas",  
       label: "Asignar Tareas", 
@@ -2905,10 +2578,10 @@ const getProgresoMes = (vendedor_id: number) => {
     ...(canManageUsers()
       ? [{ key: "users", label: "Usuarios", Icon: Settings }]
       : []),
-    ...(modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(currentUser?.role))
+    ...(modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual))
       ? [{ key: "whatsapp_admin", label: "WhatsApp Admin", Icon: MessageCircle }]
       : []),
-    ...(modulo("agente_ia") && (isOwner() || ["director", "gerente"].includes(currentUser?.role))
+    ...(modulo("agente_ia") && (isOwner() || ["director", "gerente"].includes(rolActual))
       ? [{ key: "agente", label: "Agente IA", Icon: Bot }]
       : []),
     ...(isOwner() || currentUser?.role === "director"
@@ -2918,9 +2591,9 @@ const getProgresoMes = (vendedor_id: number) => {
   })().map(({ key, label, Icon, badge }) => (
             <button
               key={key}
-              onClick={() => setActiveSection(key as any)}
+              onClick={() => setActiveSection(key as Seccion)}
               className={`w-full flex items-center justify-between space-x-3 px-3 py-2 rounded-lg transition-colors ${
-                activeSection === (key as any)
+                activeSection === key
                   ? "bg-primario text-white"
                   : "text-gray-700 hover:bg-gray-100"
               }`}
@@ -2938,7 +2611,7 @@ const getProgresoMes = (vendedor_id: number) => {
           ))}
         </nav>
       
-        {["owner", "director", "gerente", "supervisor"].includes(currentUser?.role) && (
+        {["owner", "director", "gerente"].includes(rolActual) && (
           <div className="mt-4 mb-4">
             <UserPresencePanel onlineUsers={onlineUsers} allUsers={users} currentUserRole={currentUser?.role} />
           </div>
@@ -2992,7 +2665,7 @@ const getProgresoMes = (vendedor_id: number) => {
         {errorCarga && (
           <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
             <span>{errorCarga}</span>
-            <button onClick={() => { setErrorCarga(""); cargarDatos(currentUser); }} className="rounded-md bg-red-600 px-3 py-1.5 font-medium text-white hover:bg-red-700">Reintentar</button>
+            <button onClick={() => { setErrorCarga(""); if (currentUser) cargarDatos(currentUser); }} className="rounded-md bg-red-600 px-3 py-1.5 font-medium text-white hover:bg-red-700">Reintentar</button>
           </div>
         )}
         {/* Dashboard */}
@@ -3001,7 +2674,7 @@ const getProgresoMes = (vendedor_id: number) => {
             <div className="flex items-center justify-between">
   <h2 className="text-3xl font-bold text-gray-800">Dashboard</h2>
   <div className="flex items-center space-x-3">
-    {["owner", "director", "dueño"].includes(currentUser?.role) && (
+    {["owner", "director", "dueño"].includes(rolActual) && (
       <select
         value={selectedTeam}
         onChange={(e) => setSelectedTeam(e.target.value)}
@@ -3009,8 +2682,8 @@ const getProgresoMes = (vendedor_id: number) => {
       >
         <option value="todos">Todos los equipos</option>
         {users
-          .filter((u: any) => u.role === "gerente")
-          .map((gerente: any) => (
+          .filter((u) => u.role === "gerente")
+          .map((gerente) => (
             <option key={gerente.id} value={gerente.id.toString()}>
               Equipo {gerente.name}
             </option>
@@ -3053,9 +2726,7 @@ const getProgresoMes = (vendedor_id: number) => {
       onChange={(e) => setSelectedYear(e.target.value)}
       className="px-3 py-2 border border-gray-300 rounded-lg bg-white"
     >
-      <option value="2024">2024</option>
-      <option value="2025">2025</option>
-      <option value="2026">2026</option>
+      {aniosDisponibles.map((a) => <option key={a} value={a}>{a}</option>)}
     </select>
     
     {canCreateLeads() && (
@@ -3073,7 +2744,7 @@ const getProgresoMes = (vendedor_id: number) => {
             {/* Estadísticas principales */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {(() => {
-                const teamFilter = ["owner", "director", "dueño"].includes(currentUser?.role)
+                const teamFilter = ["owner", "director", "dueño"].includes(rolActual)
                   ? selectedTeam
                   : undefined;
                 const stats = getDashboardStats(teamFilter);
@@ -3253,39 +2924,12 @@ const getProgresoMes = (vendedor_id: number) => {
   <div className="flex items-center justify-between mb-4">
     <h3 className="text-xl font-semibold text-gray-800">Estados de Leads</h3>
     <div className="flex items-center space-x-2">
-      {["owner", "dueño"].includes(currentUser?.role) && (
+      {ROLES_EXPORTAN.includes(rolActual) && (
         <>
-          <span className="text-sm text-gray-600">Descargar Excel:</span>
+          <span className="text-sm text-gray-600">{exportando ? "Preparando Excel…" : "Descargar Excel:"}</span>
           <button
-            onClick={() => {
-              const teamFilter = ["owner", "director"].includes(currentUser?.role)
-                ? selectedTeam
-                : undefined;
-              
-              // Usar la función que ya aplica filtros de fecha
-              let filteredLeads = teamFilter && teamFilter !== "todos"
-                ? getFilteredLeadsByTeam(teamFilter)
-                : getFilteredLeads();
-              
-              // Aplicar filtro de fecha
-              if (selectedMonth && selectedYear) {
-                filteredLeads = filteredLeads.filter((lead) => {
-                  const dateToCheck = dateFilterType === "status_change" 
-                    ? (lead.last_status_change || lead.fecha || lead.created_at)
-                    : (lead.fecha || lead.created_at);
-                  
-                  if (!dateToCheck) return false;
-                  
-                  const leadDate = new Date(dateToCheck);
-                  const leadMonth = (leadDate.getMonth() + 1).toString().padStart(2, '0');
-                  const leadYear = leadDate.getFullYear().toString();
-                  
-                  return leadMonth === selectedMonth && leadYear === selectedYear;
-                });
-              }
-              
-              downloadAllLeadsExcel(filteredLeads, userById, fuentes);
-            }}
+            onClick={() => exportarDashboard()}
+            disabled={exportando}
             className="px-3 py-1 bg-green-600 text-white text-xs rounded hover:bg-green-700 flex items-center space-x-1"
             title="Descargar Excel completo"
           >
@@ -3307,7 +2951,7 @@ const getProgresoMes = (vendedor_id: number) => {
   </div>
   <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
     {Object.entries(estados).map(([key, estado]) => {
-      const teamFilter = ["owner", "director"].includes(currentUser?.role)
+      const teamFilter = ["owner", "director"].includes(rolActual)
         ? selectedTeam
         : undefined;
       
@@ -3352,37 +2996,13 @@ const getProgresoMes = (vendedor_id: number) => {
               <div className="text-2xl font-bold">{count}</div>
               <div className="text-xs opacity-75">{percentage}%</div>
               
-              {["owner", "dueño"].includes(currentUser?.role) && count > 0 && (
+              {ROLES_EXPORTAN.includes(rolActual) && count > 0 && (
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
-                    const teamFilter = ["owner", "director"].includes(currentUser?.role)
-                      ? selectedTeam
-                      : undefined;
-                    
-                    let filteredLeads = teamFilter && teamFilter !== "todos"
-                      ? getFilteredLeadsByTeam(teamFilter)
-                      : getFilteredLeads();
-                    
-                    // Aplicar filtro de fecha antes de descargar
-                    if (selectedMonth && selectedYear) {
-                      filteredLeads = filteredLeads.filter((lead) => {
-                        const dateToCheck = dateFilterType === "status_change" 
-                          ? (lead.last_status_change || lead.fecha || lead.created_at)
-                          : (lead.fecha || lead.created_at);
-                        
-                        if (!dateToCheck) return false;
-                        
-                        const leadDate = new Date(dateToCheck);
-                        const leadMonth = (leadDate.getMonth() + 1).toString().padStart(2, '0');
-                        const leadYear = leadDate.getFullYear().toString();
-                        
-                        return leadMonth === selectedMonth && leadYear === selectedYear;
-                      });
-                    }
-                    
-                    downloadLeadsByStateExcel(filteredLeads, key, userById, fuentes);
+                    exportarDashboard(key);
                   }}
+                  disabled={exportando}
                   className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity bg-white bg-opacity-20 hover:bg-opacity-40 rounded p-1"
                   title={`Descargar Excel: ${estado.label}`}
                 >
@@ -3419,7 +3039,7 @@ const getProgresoMes = (vendedor_id: number) => {
       </h4>
 
       {(() => {
-        const teamFilter = ["owner", "director"].includes(currentUser?.role)
+        const teamFilter = ["owner", "director"].includes(rolActual)
           ? selectedTeam
           : undefined;
         
@@ -3497,7 +3117,7 @@ const getProgresoMes = (vendedor_id: number) => {
                     canManageUsers() ||
                     (currentUser?.role === "supervisor" &&
                       lead.vendedor &&
-                      getVisibleUsers().some((u: any) => u.id === lead.vendedor));
+                      getVisibleUsers().some((u) => u.id === lead.vendedor));
                   
                   return (
                     <tr key={lead.id} className="hover:bg-gray-50">
@@ -3510,7 +3130,7 @@ const getProgresoMes = (vendedor_id: number) => {
                       <td className="px-4 py-2">
                         <div className="flex items-center space-x-1">
                           <Phone size={12} className="text-gray-400" />
-                          <span className="text-gray-700">{showPhone(lead.telefono, lead.estado)}</span>
+                          <span className="text-gray-700">{showPhone(lead.telefono)}</span>
                         </div>
                       </td>
                       <td className="px-4 py-2">
@@ -3737,7 +3357,7 @@ const getProgresoMes = (vendedor_id: number) => {
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {(() => {
-                  const teamFilter = ["owner", "director"].includes(currentUser?.role)
+                  const teamFilter = ["owner", "director"].includes(rolActual)
                     ? selectedTeam
                     : undefined;
                   return getSourceMetrics(teamFilter).map((item) => (
@@ -3786,6 +3406,17 @@ const getProgresoMes = (vendedor_id: number) => {
           >
             <UserCheck size={20} />
             <span>Reasignar {selectedLeads.size} seleccionados</span>
+          </button>
+        )}
+        {ROLES_EXPORTAN.includes(rolActual) && (
+          <button
+            onClick={exportarListado}
+            disabled={exportando}
+            className="flex items-center space-x-2 px-4 py-2 border border-green-600 text-green-700 rounded-lg hover:bg-green-50 disabled:opacity-50"
+            title="Descargar en Excel los leads de esta lista (con los filtros puestos)"
+          >
+            <Download size={20} />
+            <span>{exportando ? "Preparando…" : "Exportar Excel"}</span>
           </button>
         )}
         {canCreateLeads() && (
@@ -3911,7 +3542,7 @@ const getProgresoMes = (vendedor_id: number) => {
                 className="w-full px-2 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm"
               >
                 <option value="">Todos</option>
-                {users.filter((u: any) => u.role === "gerente" && u.active).map((g: any) => (
+                {users.filter((u) => u.role === "gerente" && u.active).map((g) => (
                   <option key={g.id} value={g.id}>{g.name}</option>
                 ))}
               </select>
@@ -3931,12 +3562,12 @@ const getProgresoMes = (vendedor_id: number) => {
                 className="w-full px-2 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm"
               >
                 <option value="">Todos</option>
-                {users.filter((u: any) => {
+                {users.filter((u) => {
                   if (u.role !== "supervisor" || !u.active) return false;
                   if (selectedGerenteFilter) return u.reportsTo === parseInt(selectedGerenteFilter);
                   if (currentUser.role === "gerente") return u.reportsTo === currentUser.id;
                   return true;
-                }).map((s: any) => (
+                }).map((s) => (
                   <option key={s.id} value={s.id}>{s.name}</option>
                 ))}
               </select>
@@ -3948,29 +3579,25 @@ const getProgresoMes = (vendedor_id: number) => {
             <div>
               <label className="block text-xs font-medium text-gray-700 mb-1">Vendedor</label>
               <select
-                value={selectedVendedorFilter || ""}
-                onChange={(e) => setSelectedVendedorFilter(e.target.value ? parseInt(e.target.value, 10) : null)}
+                value={selectedVendedorFilter ?? ""}
+                onChange={(e) => setSelectedVendedorFilter(e.target.value !== "" ? parseInt(e.target.value, 10) : null)}
                 className="w-full px-2 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm"
               >
                 <option value="">Todos</option>
                 <option value="0">Sin asignar</option>
                 {getVisibleUsers()
-                  .filter((u: any) => {
+                  .filter((u) => {
                     if (u.role !== "vendedor") return false;
-                    if (selectedSupervisorFilter) return u.reportsTo === parseInt(selectedSupervisorFilter);
-                    if (selectedGerenteFilter) {
-                      const supIds = users.filter((s: any) => s.role === "supervisor" && s.reportsTo === parseInt(selectedGerenteFilter)).map((s: any) => s.id);
-                      return supIds.includes(u.reportsTo);
-                    }
-                    if (currentUser.role === "gerente") {
-                      const mySups = users.filter((s: any) => s.role === "supervisor" && s.reportsTo === currentUser.id).map((s: any) => s.id);
-                      return mySups.includes(u.reportsTo);
-                    }
-                    if (currentUser.role === "supervisor") return u.reportsTo === currentUser.id;
-                    return true;
+                    // Vendedores del equipo elegido (o del propio), a cualquier nivel: también los que reportan directo al gerente
+                    const raiz = selectedSupervisorFilter
+                      ? parseInt(selectedSupervisorFilter)
+                      : selectedGerenteFilter
+                        ? parseInt(selectedGerenteFilter)
+                        : ["gerente", "supervisor"].includes(currentUser.role) ? currentUser.id : null;
+                    return raiz === null || getDescendantUserIds(raiz, childrenIndex).includes(u.id);
                   })
-                  .map((vendedor: any) => {
-                    const leadsCount = leads.filter(l => l.vendedor === vendedor.id).length;
+                  .map((vendedor) => {
+                    const leadsCount = leadsPorVendedor.get(vendedor.id) || 0;
                     return (
                       <option key={vendedor.id} value={vendedor.id}>
                         {vendedor.name} ({leadsCount})
@@ -4034,7 +3661,7 @@ const getProgresoMes = (vendedor_id: number) => {
                 </select>
                 <select value={selectedYear} onChange={(e) => setSelectedYear(e.target.value)}
                   className="w-16 px-1 py-1 border border-gray-300 rounded text-xs">
-                  <option value="2024">2024</option><option value="2025">2025</option><option value="2026">2026</option>
+                  {aniosDisponibles.map((a) => <option key={a} value={a}>{a}</option>)}
                 </select>
               </div>
             </div>
@@ -4246,7 +3873,7 @@ const getProgresoMes = (vendedor_id: number) => {
                 return (
                   <tr>
                     <td colSpan={9} className="px-4 py-8 text-center text-gray-500">
-                      {searchText.trim() || selectedVendedorFilter || selectedEstadoFilter || selectedFuenteFilter
+                      {searchText.trim() || selectedVendedorFilter !== null || selectedEstadoFilter || selectedFuenteFilter
                         ? "No se encontraron leads que coincidan con los filtros aplicados"
                         : "No hay leads para mostrar"}
                     </td>
@@ -4260,18 +3887,22 @@ const getProgresoMes = (vendedor_id: number) => {
                   canManageUsers() ||
                   (currentUser?.role === "supervisor" &&
                     lead.vendedor &&
-                    getVisibleUsers().some((u: any) => u.id === lead.vendedor));
+                    getVisibleUsers().some((u) => u.id === lead.vendedor));
 
                 return (
                   <tr key={lead.id} className={`hover:bg-gray-50 ${selectedLeads.has(lead.id) ? 'bg-blue-50' : ''}`}>
-                    {canReassign && (
+                    {(canManageUsers() || currentUser?.role === "supervisor") && (
+                      // La celda va siempre (si no, la fila se corre una columna); el checkbox solo si lo puede reasignar
                       <td className="px-4 py-4">
-                        <input
-                          type="checkbox"
-                          checked={selectedLeads.has(lead.id)}
-                          onChange={() => toggleLeadSelection(lead.id)}
-                          className="rounded border-gray-300 text-blue-600 focus:ring-2 focus:ring-blue-500"
-                        />
+                        {canReassign && (
+                          <input
+                            type="checkbox"
+                            aria-label={`Seleccionar ${lead.nombre}`}
+                            checked={selectedLeads.has(lead.id)}
+                            onChange={() => toggleLeadSelection(lead.id)}
+                            className="rounded border-gray-300 text-blue-600 focus:ring-2 focus:ring-blue-500"
+                          />
+                        )}
                       </td>
                     )}
                     <td className="px-4 py-4">
@@ -4286,7 +3917,7 @@ const getProgresoMes = (vendedor_id: number) => {
                     <td className="px-4 py-4">
                       <div className="flex items-center space-x-1">
                         <Phone size={12} className="text-gray-400" />
-                        <span className="text-gray-700">{showPhone(lead.telefono, lead.estado)}</span>
+                        <span className="text-gray-700">{showPhone(lead.telefono)}</span>
                       </div>
                     </td>
                     <td className="px-4 py-4">
@@ -4389,6 +4020,19 @@ const getProgresoMes = (vendedor_id: number) => {
                           title="Notas internas del equipo"
                         >
                           📝{cantNotas(lead) > 0 ? `(${cantNotas(lead)})` : ''}
+                        </button>
+
+                        {/* Recordatorios de seguimiento */}
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            abrirRecordatorios(lead);
+                          }}
+                          className="px-2 py-1 text-xs rounded bg-amber-100 text-amber-800 hover:bg-amber-200"
+                          title="Recordatorios de seguimiento"
+                          aria-label={`Recordatorios de ${lead.nombre}`}
+                        >
+                          📅{(lead.recordatorios || []).filter((r) => !r.completado).length > 0 ? `(${(lead.recordatorios || []).filter((r) => !r.completado).length})` : ''}
                         </button>
 
                         {/* Cotizar */}
@@ -4512,77 +4156,59 @@ const getProgresoMes = (vendedor_id: number) => {
         {/* Sección Calendario */}
         {activeSection === "calendar" && (
           <div className="space-y-6">
-            <div className="flex items-center justify-between">
-              <h2 className="text-3xl font-bold text-gray-800">Calendario</h2>
-              <div className="flex items-center space-x-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-2xl sm:text-3xl font-bold text-gray-800">Agenda</h2>
+              {visibleUsers.some((u) => u.id !== currentUser?.id) && (
                 <select
+                  aria-label="Agenda de"
                   value={selectedCalendarUserId ?? ""}
-                  onChange={(e) =>
-                    setSelectedCalendarUserId(
-                      e.target.value ? parseInt(e.target.value, 10) : null
-                    )
-                  }
+                  onChange={(e) => setSelectedCalendarUserId(e.target.value ? parseInt(e.target.value, 10) : null)}
                   className="px-3 py-2 border border-gray-300 rounded-lg"
                 >
-                  <option value="">Mi calendario</option>
+                  <option value="">Mi agenda</option>
                   {visibleUsers
-                    .filter((u: any) => u.id !== currentUser?.id)
-                    .map((u: any) => (
+                    .filter((u) => u.id !== currentUser?.id)
+                    .map((u) => (
                       <option key={u.id} value={u.id}>
                         {u.name} — {roles[u.role] || u.role}
                       </option>
                     ))}
                 </select>
-                <button
-                  onClick={() => setShowNewEventModal(true)}
-                  className="flex items-center space-x-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
-                >
-                  <Plus size={20} />
-                  <span>Nuevo Evento</span>
-                </button>
-              </div>
+              )}
             </div>
 
-            <div className="bg-white rounded-xl shadow-lg p-6">
-              <h3 className="text-xl font-semibold text-gray-800 mb-4">
-                Próximos eventos -{" "}
-                {selectedCalendarUserId
-                  ? userById.get(selectedCalendarUserId)?.name
-                  : "Mi calendario"}
+            <div className="bg-white rounded-xl shadow-lg p-4 sm:p-6">
+              <h3 className="text-lg font-semibold text-gray-800 mb-1">
+                Recordatorios pendientes{selectedCalendarUserId ? ` de ${userById.get(selectedCalendarUserId)?.name || ""}` : ""}
               </h3>
+              <p className="text-sm text-gray-500 mb-4">Se crean desde cada lead con el botón 📅 de la lista de leads.</p>
 
-              {eventsForSelectedUser.length === 0 ? (
+              {agenda.length === 0 ? (
                 <p className="text-gray-500 text-center py-8">
-                  No hay eventos programados
+                  No hay recordatorios pendientes. Abrí un lead y tocá 📅 para agendar un seguimiento.
                 </p>
               ) : (
-                <div className="space-y-3">
-                  {eventsForSelectedUser.map((event: any) => (
-                    <div
-                      key={event.id}
-                      className="flex items-center justify-between p-4 border border-gray-200 rounded-lg hover:bg-gray-50"
-                    >
-                      <div>
-                        <h4 className="font-medium text-gray-900">{event.title}</h4>
-                        <p className="text-sm text-gray-600">
-                          {formatterEs.format(new Date(event.date))} a las {event.time}
-                        </p>
-                        <p className="text-xs text-gray-500">
-                          {userById.get(event.userId)?.name || "Usuario desconocido"}
-                        </p>
-                      </div>
-                      <div className="flex items-center space-x-2">
-                        <button
-                          onClick={() => deleteEvent(event.id)}
-                          className="p-2 text-red-600 hover:text-red-800"
-                          title="Eliminar evento"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                <ul className="space-y-3">
+                  {agenda.map(({ lead, rec }) => {
+                    const vencido = new Date(`${rec.fecha}T${rec.hora}`).getTime() < Date.now();
+                    return (
+                      <li key={rec.id} className={`flex flex-wrap items-center justify-between gap-2 p-4 border rounded-lg ${vencido ? "border-red-200 bg-red-50" : "border-gray-200"}`}>
+                        <div className="min-w-0">
+                          <p className="font-medium text-gray-900 break-words">{rec.descripcion}</p>
+                          <p className="text-sm text-gray-600">
+                            {formatterEs.format(new Date(`${rec.fecha}T00:00:00`))} a las {rec.hora}
+                            {vencido && <span className="ml-2 font-semibold text-red-700">Vencido</span>}
+                          </p>
+                          <p className="text-xs text-gray-500">{lead.nombre}{lead.modelo ? ` · ${lead.modelo}` : ""}</p>
+                        </div>
+                        <div className="flex gap-2">
+                          <button onClick={() => abrirRecordatorios(lead)} className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg hover:bg-gray-50">Ver</button>
+                          <button onClick={() => handleToggleRecordatorio(lead.id, rec.id)} className="px-3 py-1.5 text-sm bg-green-600 text-white rounded-lg hover:bg-green-700">Hecho</button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
             </div>
           </div>
@@ -4590,380 +4216,9 @@ const getProgresoMes = (vendedor_id: number) => {
 
         {/* Sección Ranking */}
 {activeSection === "ranking" && modulo("ranking") && (
-  <div className="space-y-6">
-    <div className="flex items-center justify-between">
-      <h2 className="text-3xl font-bold text-gray-800">Ranking de Vendedores</h2>
-      
-      {/* Selector de mes y año para filtrar */}
-      <div className="flex items-center space-x-3">
-        <select
-          value={selectedMonth}
-          onChange={(e) => setSelectedMonth(e.target.value)}
-          className="px-3 py-2 border border-gray-300 rounded-lg bg-white"
-        >
-          <option value="">Ranking General</option>
-          <option value="01">Enero</option>
-          <option value="02">Febrero</option>
-          <option value="03">Marzo</option>
-          <option value="04">Abril</option>
-          <option value="05">Mayo</option>
-          <option value="06">Junio</option>
-          <option value="07">Julio</option>
-          <option value="08">Agosto</option>
-          <option value="09">Septiembre</option>
-          <option value="10">Octubre</option>
-          <option value="11">Noviembre</option>
-          <option value="12">Diciembre</option>
-        </select>
-        
-        {selectedMonth && (
-          <>
-            <select
-              value={selectedYear}
-              onChange={(e) => setSelectedYear(e.target.value)}
-              className="px-3 py-2 border border-gray-300 rounded-lg bg-white"
-            >
-              <option value="2024">2024</option>
-              <option value="2025">2025</option>
-              <option value="2026">2026</option>
-            </select>
-            
-            <button
-              onClick={() => {
-                setSelectedMonth("");
-                setSelectedYear(new Date().getFullYear().toString());
-              }}
-              className="px-3 py-2 text-sm bg-red-100 text-red-700 rounded-lg hover:bg-red-200 flex items-center space-x-1"
-            >
-              <X size={16} />
-              <span>Limpiar</span>
-            </button>
-          </>
-        )}
-      </div>
-    </div>
-
-    {/* Indicador de periodo */}
-    {selectedMonth && (
-      <div className="bg-blue-50 border-l-4 border-blue-500 p-4 rounded">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-2">
-            <Calendar className="text-blue-700" size={20} />
-            <span className="text-blue-800 font-semibold">
-              Viendo ranking de: {new Date(parseInt(selectedYear), parseInt(selectedMonth) - 1).toLocaleDateString('es-AR', { month: 'long', year: 'numeric' })}
-            </span>
-          </div>
-        </div>
-      </div>
-    )}
-
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      {/* Ranking General - Solo para Owner */}
-      {isOwner() && (
-        <div className="bg-white rounded-xl shadow-lg p-6">
-          <h3 className="text-xl font-semibold text-gray-800 mb-4 flex items-center justify-between">
-            <span>🏆 Ranking General</span>
-            {selectedMonth && (
-              <span className="text-sm font-normal text-gray-600">
-                ({new Date(parseInt(selectedYear), parseInt(selectedMonth) - 1).toLocaleDateString('es-AR', { month: 'short' })})
-              </span>
-            )}
-          </h3>
-          <div className="space-y-3">
-            {(() => {
-              const vendedores = users.filter((u: any) => u.role === "vendedor");
-              
-              return vendedores
-                .map((v: any) => {
-                  // Filtrar leads según si hay mes seleccionado
-                  let vendedorLeads = leads.filter((l) => l.vendedor === v.id);
-                  
-                  if (selectedMonth && selectedYear) {
-                    vendedorLeads = vendedorLeads.filter((lead) => {
-                      const dateToCheck = lead.last_status_change || lead.fecha || lead.created_at;
-                      if (!dateToCheck) return false;
-                      
-                      const leadDate = new Date(dateToCheck);
-                      const leadMonth = (leadDate.getMonth() + 1).toString().padStart(2, '0');
-                      const leadYear = leadDate.getFullYear().toString();
-                      
-                      return leadMonth === selectedMonth && leadYear === selectedYear;
-                    });
-                  }
-                  
-                  const ventas = vendedorLeads.filter((l) => l.estado === "vendido").length;
-                  const leadsAsignados = vendedorLeads.length;
-                  
-                  return {
-                    id: v.id,
-                    nombre: v.name,
-                    ventas,
-                    leadsAsignados,
-                    team: `Equipo de ${userById.get(v.reportsTo)?.name || "—"}`,
-                  };
-                })
-                .sort((a, b) => b.ventas - a.ventas)
-                .map((vendedor, index) => (
-                  <div
-                    key={vendedor.id}
-                    className="flex items-center justify-between p-4 border border-gray-200 rounded-lg"
-                  >
-                    <div className="flex items-center space-x-3">
-                      <div
-                        className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold text-white ${
-                          index === 0
-                            ? "bg-yellow-500"
-                            : index === 1
-                            ? "bg-gray-400"
-                            : index === 2
-                            ? "bg-orange-600"
-                            : "bg-gray-300"
-                        }`}
-                      >
-                        {index + 1}
-                      </div>
-                      <div>
-                        <p className="font-medium text-gray-900">
-                          {vendedor.nombre}
-                        </p>
-                        <p className="text-xs text-gray-500">{vendedor.team}</p>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <p className="font-bold text-green-600">
-                        {vendedor.ventas} ventas
-                      </p>
-                      <p className="text-xs text-gray-500">
-                        {vendedor.leadsAsignados} leads
-                      </p>
-                    </div>
-                  </div>
-                ));
-            })()}
-          </div>
-          {users.filter((u: any) => u.role === "vendedor").length === 0 && (
-            <p className="text-gray-500 text-center py-8">
-              No hay vendedores registrados
-            </p>
-          )}
-        </div>
-      )}
-
-      {/* Ranking en Mi Scope / Vendedores de la misma gerencia */}
-      <div className="bg-white rounded-xl shadow-lg p-6">
-        <h3 className="text-xl font-semibold text-gray-800 mb-4 flex items-center justify-between">
-          <span>
-            {currentUser?.role === "vendedor" 
-              ? "🎯 Ranking Vendedores" 
-              : isOwner() 
-              ? "📊 Mi Scope" 
-              : "📊 Ranking"}
-          </span>
-          {selectedMonth && (
-            <span className="text-sm font-normal text-gray-600">
-              ({new Date(parseInt(selectedYear), parseInt(selectedMonth) - 1).toLocaleDateString('es-AR', { month: 'short' })})
-            </span>
-          )}
-        </h3>
-        <div className="space-y-3">
-          {(() => {
-            const rankingData = currentUser?.role === "vendedor" 
-              ? getRankingByManagerialTeam() 
-              : getRankingInScope();
-            
-            // Filtrar por mes si está seleccionado
-            if (selectedMonth && selectedYear) {
-              return rankingData
-                .map((vendedor) => {
-                  const vendedorLeads = leads
-                    .filter((l) => l.vendedor === vendedor.id)
-                    .filter((lead) => {
-                      const dateToCheck = lead.last_status_change || lead.fecha || lead.created_at;
-                      if (!dateToCheck) return false;
-                      
-                      const leadDate = new Date(dateToCheck);
-                      const leadMonth = (leadDate.getMonth() + 1).toString().padStart(2, '0');
-                      const leadYear = leadDate.getFullYear().toString();
-                      
-                      return leadMonth === selectedMonth && leadYear === selectedYear;
-                    });
-                  
-                  const ventas = vendedorLeads.filter((l) => l.estado === "vendido").length;
-                  
-                  return {
-                    ...vendedor,
-                    ventas,
-                    leadsAsignados: vendedorLeads.length,
-                  };
-                })
-                .sort((a, b) => b.ventas - a.ventas)
-                .map((vendedor, index) => (
-                  <div
-                    key={vendedor.id}
-                    className={`flex items-center justify-between p-4 border border-gray-200 rounded-lg ${
-                      vendedor.id === currentUser?.id ? "bg-blue-50 border-blue-300" : ""
-                    }`}
-                  >
-                    <div className="flex items-center space-x-3">
-                      <div
-                        className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold text-white ${
-                          index === 0
-                            ? "bg-yellow-500"
-                            : index === 1
-                            ? "bg-gray-400"
-                            : index === 2
-                            ? "bg-orange-600"
-                            : "bg-gray-300"
-                        }`}
-                      >
-                        {index + 1}
-                      </div>
-                      <div>
-                        <p className={`font-medium ${
-                          vendedor.id === currentUser?.id ? "text-blue-900" : "text-gray-900"
-                        }`}>
-                          {vendedor.nombre}
-                          {vendedor.id === currentUser?.id && (
-                            <span className="ml-2 text-xs text-blue-600 font-normal">(Tú)</span>
-                          )}
-                        </p>
-                        <p className="text-xs text-gray-500">{vendedor.team}</p>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <p className="font-bold text-green-600">
-                        {vendedor.ventas} ventas
-                      </p>
-                      <p className="text-xs text-gray-500">
-                        {vendedor.leadsAsignados} leads •{" "}
-                        {vendedor.leadsAsignados > 0
-                          ? ((vendedor.ventas / vendedor.leadsAsignados) * 100).toFixed(0)
-                          : 0}
-                        %
-                      </p>
-                    </div>
-                  </div>
-                ));
-            }
-            
-            // Ranking sin filtro de mes (general)
-            return rankingData.map((vendedor, index) => (
-              <div
-                key={vendedor.id}
-                className={`flex items-center justify-between p-4 border border-gray-200 rounded-lg ${
-                  vendedor.id === currentUser?.id ? "bg-blue-50 border-blue-300" : ""
-                }`}
-              >
-                <div className="flex items-center space-x-3">
-                  <div
-                    className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold text-white ${
-                      index === 0
-                        ? "bg-yellow-500"
-                        : index === 1
-                        ? "bg-gray-400"
-                        : index === 2
-                        ? "bg-orange-600"
-                        : "bg-gray-300"
-                    }`}
-                  >
-                    {index + 1}
-                  </div>
-                  <div>
-                    <p className={`font-medium ${
-                      vendedor.id === currentUser?.id ? "text-blue-900" : "text-gray-900"
-                    }`}>
-                      {vendedor.nombre}
-                      {vendedor.id === currentUser?.id && (
-                        <span className="ml-2 text-xs text-blue-600 font-normal">(Tú)</span>
-                      )}
-                    </p>
-                    <p className="text-xs text-gray-500">{vendedor.team}</p>
-                  </div>
-                </div>
-                <div className="text-right">
-                  <p className="font-bold text-green-600">
-                    {vendedor.ventas} ventas
-                  </p>
-                  <p className="text-xs text-gray-500">
-                    {vendedor.leadsAsignados} leads •{" "}
-                    {vendedor.leadsAsignados > 0
-                      ? ((vendedor.ventas / vendedor.leadsAsignados) * 100).toFixed(0)
-                      : 0}
-                    %
-                  </p>
-                </div>
-              </div>
-            ));
-          })()}
-        </div>
-        {(currentUser?.role === "vendedor" 
-          ? getRankingByManagerialTeam() 
-          : getRankingInScope()
-        ).length === 0 && (
-          <p className="text-gray-500 text-center py-8">
-            {currentUser?.role === "vendedor" 
-              ? "No hay otros vendedores en tu gerencia"
-              : "No hay vendedores en tu scope"}
-          </p>
-        )}
-      </div>
-    </div>
-
-    {/* Estadísticas adicionales del periodo */}
-    {selectedMonth && (
-      <div className="bg-white rounded-xl shadow-lg p-6">
-        <h3 className="text-xl font-semibold text-gray-800 mb-4">
-          📈 Estadísticas del Periodo
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          {(() => {
-            let filteredLeads = getFilteredLeads();
-            
-            if (selectedMonth && selectedYear) {
-              filteredLeads = filteredLeads.filter((lead) => {
-                const dateToCheck = lead.last_status_change || lead.fecha || lead.created_at;
-                if (!dateToCheck) return false;
-                
-                const leadDate = new Date(dateToCheck);
-                const leadMonth = (leadDate.getMonth() + 1).toString().padStart(2, '0');
-                const leadYear = leadDate.getFullYear().toString();
-                
-                return leadMonth === selectedMonth && leadYear === selectedYear;
-              });
-            }
-            
-            const totalLeads = filteredLeads.length;
-            const totalVentas = filteredLeads.filter(l => l.estado === 'vendido').length;
-            const conversion = totalLeads > 0 ? ((totalVentas / totalLeads) * 100).toFixed(1) : '0';
-            const vendedoresActivos = new Set(filteredLeads.map(l => l.vendedor).filter(Boolean)).size;
-            
-            return (
-              <>
-                <div className="bg-blue-50 rounded-lg p-4">
-                  <p className="text-sm text-gray-600">Total Leads</p>
-                  <p className="text-3xl font-bold text-blue-600">{totalLeads}</p>
-                </div>
-                <div className="bg-green-50 rounded-lg p-4">
-                  <p className="text-sm text-gray-600">Ventas</p>
-                  <p className="text-3xl font-bold text-green-600">{totalVentas}</p>
-                </div>
-                <div className="bg-purple-50 rounded-lg p-4">
-                  <p className="text-sm text-gray-600">Conversión</p>
-                  <p className="text-3xl font-bold text-purple-600">{conversion}%</p>
-                </div>
-                <div className="bg-orange-50 rounded-lg p-4">
-                  <p className="text-sm text-gray-600">Vendedores Activos</p>
-                  <p className="text-3xl font-bold text-orange-600">{vendedoresActivos}</p>
-                </div>
-              </>
-            );
-          })()}
-        </div>
-      </div>
-    )}
-  </div>
+  <Ranking miId={currentUser?.id} anios={aniosDisponibles} />
 )}
-        {/* Sección Alertas */}
+
         {activeSection === "alerts" && (
           <div className="space-y-6">
             <h2 className="text-3xl font-bold text-gray-800">
@@ -5079,11 +4334,11 @@ const getProgresoMes = (vendedor_id: number) => {
         )}
         {/* Sección Mi Equipo */}
         {activeSection === "team" &&
-          ["supervisor", "gerente", "director", "owner"].includes(currentUser?.role) && (
+          ["supervisor", "gerente", "director", "owner"].includes(rolActual) && (
             <div className="space-y-6">
               <div className="flex items-center justify-between">
                 <h2 className="text-3xl font-bold text-gray-800">Mi Equipo</h2>
-                {["owner", "director"].includes(currentUser?.role) && (
+                {["owner", "director"].includes(rolActual) && (
                   <select
                     value={selectedTeam}
                     onChange={(e) => setSelectedTeam(e.target.value)}
@@ -5091,8 +4346,8 @@ const getProgresoMes = (vendedor_id: number) => {
                   >
                     <option value="todos">Todos los equipos</option>
                     {users
-                      .filter((u: any) => u.role === "gerente")
-                      .map((gerente: any) => (
+                      .filter((u) => u.role === "gerente")
+                      .map((gerente) => (
                         <option key={gerente.id} value={gerente.id.toString()}>
                           Equipo {gerente.name}
                         </option>
@@ -5102,7 +4357,7 @@ const getProgresoMes = (vendedor_id: number) => {
               </div>
 
               {/* Panel de Debug solo para Owner/Director */}
-              {["owner", "director"].includes(currentUser?.role) && (
+              {["owner", "director"].includes(rolActual) && (
                 <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
                   <details>
                     <summary className="cursor-pointer font-semibold text-yellow-800 mb-2">
@@ -5117,7 +4372,7 @@ const getProgresoMes = (vendedor_id: number) => {
                       </div>
                       <div className="border-t pt-2 mt-2">
                         <strong>Jerarquía completa:</strong>
-                        {users.filter((u: any) => u.role === "gerente").map((gerente: any) => {
+                        {users.filter((u) => u.role === "gerente").map((gerente) => {
                           const gerenteChildren = childrenIndex.get(gerente.id) || [];
                           return (
                             <div key={gerente.id} className="ml-4 mt-2">
@@ -5171,7 +4426,7 @@ const getProgresoMes = (vendedor_id: number) => {
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
                   {Object.entries(estados).map(([key, estado]) => {
-  const teamFilter = ["owner", "director"].includes(currentUser?.role)
+  const teamFilter = ["owner", "director"].includes(rolActual)
     ? selectedTeam
     : undefined;
   let filteredLeads = getFilteredLeadsByTeam(teamFilter);
@@ -5227,7 +4482,7 @@ const getProgresoMes = (vendedor_id: number) => {
                     </h4>
 
                     {(() => {
-                      const teamFilter = ["owner", "director"].includes(currentUser?.role)
+                      const teamFilter = ["owner", "director"].includes(rolActual)
                         ? selectedTeam
                         : undefined;
                       const filteredLeads = getFilteredLeadsByTeam(teamFilter);
@@ -5290,7 +4545,7 @@ const getProgresoMes = (vendedor_id: number) => {
                                     <td className="px-4 py-2">
                                       <div className="flex items-center space-x-1">
                                         <Phone size={12} className="text-gray-400" />
-                                        <span className="text-gray-700">{showPhone(lead.telefono, lead.estado)}</span>
+                                        <span className="text-gray-700">{showPhone(lead.telefono)}</span>
                                       </div>
                                     </td>
                                     <td className="px-4 py-2">
@@ -5431,7 +4686,7 @@ const getProgresoMes = (vendedor_id: number) => {
                                           (currentUser?.role === "supervisor" &&
                                             lead.vendedor &&
                                             getVisibleUsers().some(
-                                              (u: any) => u.id === lead.vendedor
+                                              (u) => u.id === lead.vendedor
                                             ))) && (
                                           <button
                                             onClick={(e) => {
@@ -5487,19 +4742,19 @@ const getProgresoMes = (vendedor_id: number) => {
                 </h3>
                 <div className="space-y-3">
                   {(() => {
-                    const teamFilter = ["owner", "director"].includes(currentUser?.role)
+                    const teamFilter = ["owner", "director"].includes(rolActual)
                       ? selectedTeam
                       : undefined;
                     const filteredLeads = getFilteredLeadsByTeam(teamFilter);
                     
                     const vendedoresEnScope = users.filter(
-                      (u: any) => u.role === "vendedor" && visibleUserIds.includes(u.id)
+                      (u) => u.role === "vendedor" && visibleUserIds.includes(u.id)
                     );
                     
                     const ranking = vendedoresEnScope
-                      .map((v: any) => {
+                      .map((v) => {
                         const vendedorLeads = filteredLeads.filter((l) => l.vendedor === v.id);
-                        const ventas = vendedorLeads.filter((l) => l.estado === "vendido").length;
+                        const ventas = vendedorLeads.filter((l) => esGanada(l.estado)).length;
                         return {
                           id: v.id,
                           nombre: v.name,
@@ -5554,7 +4809,7 @@ const getProgresoMes = (vendedor_id: number) => {
                 </div>
                 {(() => {
                   const vendedoresEnScope = users.filter(
-                    (u: any) => u.role === "vendedor" && visibleUserIds.includes(u.id)
+                    (u) => u.role === "vendedor" && visibleUserIds.includes(u.id)
                   );
                   return vendedoresEnScope.length === 0 && (
                     <p className="text-gray-500 text-center py-8">
@@ -5566,7 +4821,7 @@ const getProgresoMes = (vendedor_id: number) => {
             </div>
           )}
         {/* Sección Asignar Tareas - Para Superiores */}
-{activeSection === "asignar_tareas" && modulo("asignar_tareas") && (["supervisor", "gerente", "director", "owner"].includes(currentUser?.role)) && (
+{activeSection === "asignar_tareas" && modulo("asignar_tareas") && (["supervisor", "gerente", "director", "owner"].includes(rolActual)) && (
   <div className="space-y-6">
     <div className="flex items-center justify-between">
       <div>
@@ -5756,7 +5011,7 @@ const getProgresoMes = (vendedor_id: number) => {
                         {tarea.lead ? (
                           <div>
                             <p className="font-medium text-gray-900">{tarea.lead.nombre}</p>
-                            <p className="text-xs text-gray-500">{showPhone(tarea.lead.telefono, tarea.lead?.estado)}</p>
+                            <p className="text-xs text-gray-500">{showPhone(tarea.lead.telefono)}</p>
                           </div>
                         ) : (
                           <span className="text-gray-400">Lead eliminado</span>
@@ -5899,7 +5154,7 @@ const getProgresoMes = (vendedor_id: number) => {
         // Sube por la jerarquía hasta encontrar el rol pedido
         const subirHasta = (uid: number | null | undefined, rol: string): number | null => {
           if (!uid) return null;
-          let u: any = userById.get(uid);
+          let u = userById.get(uid);
           let safety = 0;
           while (u && safety < 10) {
             if (u.role === rol) return u.id;
@@ -5919,7 +5174,7 @@ const getProgresoMes = (vendedor_id: number) => {
         // Un gerente solo ve lo suyo; owner/director ven todo.
         // En modo supervisor, el gerente ve los supervisores que cuelgan de él.
         const esGerente = currentUser?.role === 'gerente';
-        const gerentesVisibles = users.filter((u: any) => {
+        const gerentesVisibles = users.filter((u) => {
           if (u.role !== rolNivel) return false;
           if (!esGerente) return true;
           if (!porSupervisor) return u.id === currentUser?.id;
@@ -5927,7 +5182,7 @@ const getProgresoMes = (vendedor_id: number) => {
         });
 
         // Leads del período
-        const leadsEnRango = leads.filter((l: any) => {
+        const leadsEnRango = leads.filter((l) => {
           const d = l.created_at || l.fecha;
           if (!d) return false;
           const t = new Date(d).getTime();
@@ -5940,16 +5195,10 @@ const getProgresoMes = (vendedor_id: number) => {
         const fuentesUsadas = new Set<string>();
 
         for (const lead of leadsEnRango) {
-          const origen = (lead as any).equipo || lead.vendedor;
+          const origen = lead.vendedor;
 
           // La gerencia siempre se calcula, para el filtro de permisos
-          let gerId: number | null = null;
-          if ((lead as any).equipo) {
-            const u = userById.get((lead as any).equipo);
-            if (u?.role === 'gerente') gerId = u.id;
-            else gerId = findGerenciaId((lead as any).equipo);
-          }
-          if (!gerId && lead.vendedor) gerId = findGerenciaId(lead.vendedor);
+          const gerId: number | null = lead.vendedor ? findGerenciaId(lead.vendedor) : null;
 
           // Si es gerente, los leads de otras gerencias no se cuentan en ningún lado
           if (esGerente && gerId !== currentUser?.id) continue;
@@ -5957,19 +5206,13 @@ const getProgresoMes = (vendedor_id: number) => {
           // El agrupador cambia según el nivel elegido
           let gid: number | null = gerId;
           if (porSupervisor) {
-            gid = null;
-            if ((lead as any).equipo) {
-              const u = userById.get((lead as any).equipo);
-              if (u?.role === 'supervisor') gid = u.id;
-              else gid = findSupervisorId((lead as any).equipo);
-            }
-            if (!gid && origen) gid = findSupervisorId(origen);
+            gid = origen ? findSupervisorId(origen) : null;
           }
 
           const fuente = lead.fuente || 'otro';
           fuentesUsadas.add(fuente);
 
-          if (gid && gerentesVisibles.some((g: any) => g.id === gid)) {
+          if (gid && gerentesVisibles.some((g) => g.id === gid)) {
             if (!acc.has(gid)) acc.set(gid, { total: 0, porFuente: {} });
             const row = acc.get(gid)!;
             row.total++;
@@ -5991,17 +5234,17 @@ const getProgresoMes = (vendedor_id: number) => {
         fuentesArr.sort((a, b) => (totalPorFuente[b] || 0) - (totalPorFuente[a] || 0));
 
         const filas = gerentesVisibles
-          .map((g: any) => ({
+          .map((g) => ({
             id: g.id,
             name: g.name,
             active: g.active !== false,
             total: acc.get(g.id)?.total || 0,
             porFuente: acc.get(g.id)?.porFuente || {},
           }))
-          .sort((a: any, b: any) => b.total - a.total);
+          .sort((a, b) => b.total - a.total);
 
         const showSinGer = sinGer.total > 0;
-        const totalGeneral = filas.reduce((s: number, f: any) => s + f.total, 0) + (showSinGer ? sinGer.total : 0);
+        const totalGeneral = filas.reduce((s, f) => s + f.total, 0) + (showSinGer ? sinGer.total : 0);
 
         const exportCSV = () => {
           const headers = [etiquetaNivel, 'Total', ...fuentesArr.map((f) => fuentes[f]?.label || f)];
@@ -6079,7 +5322,7 @@ const getProgresoMes = (vendedor_id: number) => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {filas.map((fila: any) => (
+                  {filas.map((fila) => (
                     <tr key={fila.id} className="hover:bg-gray-50">
                       <td className="px-4 py-3 sticky left-0 bg-white hover:bg-gray-50 z-10">
                         <div className="flex items-center gap-2">
@@ -6203,7 +5446,7 @@ const getProgresoMes = (vendedor_id: number) => {
                     <span className="text-sm text-gray-600">Ordenar por:</span>
                     <select
                       value={userSortBy}
-                      onChange={(e) => setUserSortBy(e.target.value as any)}
+                      onChange={(e) => setUserSortBy(e.target.value as typeof userSortBy)}
                       className="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500"
                     >
                       <option value="team">Equipo</option>
@@ -6265,9 +5508,9 @@ const getProgresoMes = (vendedor_id: number) => {
                         <option value="todos">Todos los equipos</option>
                         <option value="sin_equipo">Sin equipo asignado</option>
                         {users
-                          .filter((u: any) => u.role === "gerente" && getVisibleUsers().some((vu: any) => vu.id === u.id))
-                          .map((gerente: any) => {
-                            const teamCount = users.filter((u: any) => {
+                          .filter((u) => u.role === "gerente" && getVisibleUsers().some((vu) => vu.id === u.id))
+                          .map((gerente) => {
+                            const teamCount = users.filter((u) => {
                               const teamUserIds = getTeamUserIds(gerente.id.toString());
                               return teamUserIds.includes(u.id) || u.id === gerente.id;
                             }).length;
@@ -6293,7 +5536,7 @@ const getProgresoMes = (vendedor_id: number) => {
                       >
                         <option value="todos">Todos los roles</option>
                         {Object.entries(roles).map(([key, label]) => {
-                          const roleCount = getVisibleUsers().filter((u: any) => u.role === key).length;
+                          const roleCount = getVisibleUsers().filter((u) => u.role === key).length;
                           if (roleCount === 0) return null;
                           return (
                             <option key={key} value={key}>
@@ -6344,9 +5587,9 @@ const getProgresoMes = (vendedor_id: number) => {
                         </td>
                       </tr>
                     ) : (
-                      getFilteredAndSortedUsers().map((user: any) => {
+                      getFilteredAndSortedUsers().map((user) => {
                         const userLeads = leads.filter((l) => l.vendedor === user.id);
-                        const userSales = userLeads.filter((l) => l.estado === "vendido").length;
+                        const userSales = userLeads.filter((l) => esGanada(l.estado)).length;
                         const manager = user.reportsTo ? userById.get(user.reportsTo) : null;
 
                         return (
@@ -6398,7 +5641,7 @@ const getProgresoMes = (vendedor_id: number) => {
                                           active: user.active ? 0 : 1,
                                         });
                                         setUsers((prev) =>
-                                          prev.map((u: any) => (u.id === user.id ? updated : u))
+                                          prev.map((u) => (u.id === user.id ? updated : u))
                                         );
                                       } catch (e) {
                                         console.error("No pude cambiar estado del usuario", e);
@@ -6450,13 +5693,14 @@ const getProgresoMes = (vendedor_id: number) => {
                                 >
                                   <Edit3 size={16} />
                                 </button>
-                                {isOwner() && user.id !== currentUser?.id && (
+                                {canManageUsers() && user.id !== currentUser?.id && !["owner", "dueño"].includes(user.role) && !!user.active && (
                                   <button
                                     onClick={() => openDeleteConfirm(user)}
                                     className="p-1 text-red-600 hover:text-red-800"
-                                    title="Eliminar usuario"
+                                    title="Dar de baja"
+                                    aria-label={`Dar de baja a ${user.name}`}
                                   >
-                                    <Trash2 size={16} />
+                                    <UserX size={16} />
                                   </button>
                                 )}
                               </div>
@@ -6472,7 +5716,7 @@ const getProgresoMes = (vendedor_id: number) => {
           </div>
         )}
     {/* WhatsApp Admin */}
-{activeSection === "whatsapp_admin" && modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(currentUser?.role)) && (
+{activeSection === "whatsapp_admin" && modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual)) && (
   <div className="space-y-6">
     <WhatsAppAdmin
       botApiUrl={WHATSAPP_BOT_URL}
@@ -6500,7 +5744,7 @@ const getProgresoMes = (vendedor_id: number) => {
   <Configuracion />
 )}
     {/* Agente IA */}
-{activeSection === "agente" && modulo("agente_ia") && (isOwner() || ["director", "gerente"].includes(currentUser?.role)) && (
+{activeSection === "agente" && modulo("agente_ia") && (isOwner() || ["director", "gerente"].includes(rolActual)) && (
   <AgentInbox
     currentUser={currentUser}
     onAbrirLead={(id: number) => {
@@ -6511,139 +5755,14 @@ const getProgresoMes = (vendedor_id: number) => {
     }}
   />
 )}
-    {/* Sección Presupuestos */}
-{activeSection === "presupuestos" && modulo("presupuestos") && (
-  <div className="space-y-6">
-    <div className="flex items-center justify-between">
-      <h2 className="text-3xl font-bold text-gray-800">Plantillas de Presupuesto</h2>
-      {isOwner() && (
-        <button
-          onClick={() => {
-            setEditingPresupuesto(null);
-            setShowPresupuestoModal(true);
-          }}
-          className="flex items-center space-x-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
-        >
-          <Plus size={20} />
-          <span>Nueva Plantilla</span>
-        </button>
-      )}
-    </div>
-
-    {!isOwner() && (
-      <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-        <p className="text-sm text-blue-700">
-          <strong>Nota:</strong> Solo puedes ver las plantillas de presupuesto. 
-          Para enviar un presupuesto a un cliente, usa el botón de WhatsApp en la tabla de leads.
-        </p>
-      </div>
-    )}
-
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-      {presupuestos.length === 0 ? (
-        <div className="col-span-full text-center py-12">
-          <FileText size={48} className="mx-auto text-gray-300 mb-4" />
-          <p className="text-gray-500">No hay plantillas de presupuesto creadas</p>
-          {isOwner() && (
-            <button
-              onClick={() => {
-                setEditingPresupuesto(null);
-                setShowPresupuestoModal(true);
-              }}
-              className="mt-4 text-blue-600 hover:text-blue-800"
-            >
-              Crear la primera plantilla
-            </button>
-          )}
-        </div>
-      ) : (
-        presupuestos.map((presupuesto) => (
-          <div
-            key={presupuesto.id}
-            className="bg-white rounded-xl shadow-lg overflow-hidden hover:shadow-xl transition-shadow"
-          >
-            {presupuesto.imagen_url && (
-              <div className="h-48 bg-gray-200 overflow-hidden">
-                <img
-                  src={presupuesto.imagen_url}
-                  alt={presupuesto.modelo}
-                  className="w-full h-full object-cover"
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = 'https://via.placeholder.com/400x300?text=Sin+Imagen';
-                  }}
-                />
-              </div>
-            )}
-            <div className="p-4">
-              <div className="flex items-start justify-between mb-2">
-                <div>
-                  <h3 className="text-lg font-bold text-gray-900">
-                    {presupuesto.modelo}
-                  </h3>
-                  <p className="text-sm text-gray-600">{presupuesto.marca}</p>
-                </div>
-              </div>
-              
-              {presupuesto.precio_contado && (
-                <div className="mt-3 p-3 bg-green-50 rounded-lg">
-                  <p className="text-sm text-gray-600">Precio Contado</p>
-                  <p className="text-xl font-bold text-green-600">
-                    {presupuesto.precio_contado}
-                  </p>
-                </div>
-              )}
-
-              {presupuesto.anticipo && (
-                <div className="mt-2 text-sm text-gray-600">
-                  <strong>Anticipo:</strong> {presupuesto.anticipo}
-                </div>
-              )}
-
-              {isOwner() && (
-                <div className="mt-4 flex space-x-2">
-                  <button
-                    onClick={() => {
-                      setEditingPresupuesto(presupuesto);
-                      setShowPresupuestoModal(true);
-                    }}
-                    className="flex-1 px-3 py-2 text-sm bg-blue-100 text-blue-700 rounded-lg hover:bg-blue-200"
-                  >
-                    <Edit3 size={14} className="inline mr-1" />
-                    Editar
-                  </button>
-                  <button
-                    onClick={async () => {
-                      if (confirm(`¿Eliminar plantilla de ${presupuesto.modelo}?`)) {
-                        try {
-                          await apiDeletePresupuesto(presupuesto.id);
-                          setPresupuestos(prev => prev.filter(p => p.id !== presupuesto.id));
-                        } catch (error) {
-                          console.error('Error al eliminar:', error);
-                          alert('Error al eliminar la plantilla');
-                        }
-                      }
-                    }}
-                    className="px-3 py-2 text-sm bg-red-100 text-red-700 rounded-lg hover:bg-red-200"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        ))
-      )}
-    </div>
-  </div>
-)}
 {/* Sección Gestión de Metas */}
-{activeSection === "metas" && modulo("metas") && (["supervisor", "gerente", "director", "owner"].includes(currentUser?.role)) && (
+{activeSection === "metas" && modulo("metas") && (["supervisor", "gerente", "director", "owner"].includes(rolActual)) && (
   <div className="space-y-6">
     <div className="flex items-center justify-between">
       <h2 className="text-3xl font-bold text-gray-800">🎯 Gestión de Metas</h2>
       <div className="flex items-center space-x-3">
         {/* Selector de equipo para owner/director */}
-        {["owner", "director"].includes(currentUser?.role) && (
+        {["owner", "director"].includes(rolActual) && (
           <select
             value={selectedTeam}
             onChange={(e) => setSelectedTeam(e.target.value)}
@@ -6651,8 +5770,8 @@ const getProgresoMes = (vendedor_id: number) => {
           >
             <option value="todos">📊 Todos los equipos</option>
             {users
-              .filter((u: any) => u.role === "gerente")
-              .map((gerente: any) => (
+              .filter((u) => u.role === "gerente")
+              .map((gerente) => (
                 <option key={gerente.id} value={gerente.id.toString()}>
                   👔 Equipo {gerente.name}
                 </option>
@@ -6680,7 +5799,7 @@ const getProgresoMes = (vendedor_id: number) => {
         📅 {new Date().toLocaleDateString('es-AR', { month: 'long', year: 'numeric' })}
         {selectedTeam !== "todos" && (
           <span className="text-base font-normal ml-2 opacity-90">
-            - Equipo {users.find((u: any) => u.id.toString() === selectedTeam)?.name}
+            - Equipo {users.find((u) => u.id.toString() === selectedTeam)?.name}
           </span>
         )}
       </h3>
@@ -6696,9 +5815,9 @@ const getProgresoMes = (vendedor_id: number) => {
             metasDelMes = metasDelMes.filter(m => teamUserIds.includes(m.vendedor_id));
           } else if (currentUser?.role === "supervisor") {
             // Supervisor solo ve sus vendedores directos
-            const misVendedores = users.filter((u: any) => 
+            const misVendedores = users.filter((u) => 
               u.role === "vendedor" && u.reportsTo === currentUser.id
-            ).map((u: any) => u.id);
+            ).map((u) => u.id);
             metasDelMes = metasDelMes.filter(m => misVendedores.includes(m.vendedor_id));
           } else if (currentUser?.role === "gerente") {
             // Gerente ve todo su equipo
@@ -6748,13 +5867,13 @@ const getProgresoMes = (vendedor_id: number) => {
       const mesActual = new Date().toISOString().slice(0, 7);
       
       // Determinar qué gerentes mostrar
-      let gerentesAMostrar: any[] = [];
+      let gerentesAMostrar: Usuario[] = [];
       
-      if (["owner", "director"].includes(currentUser?.role)) {
+      if (["owner", "director"].includes(rolActual)) {
         if (selectedTeam === "todos") {
-          gerentesAMostrar = users.filter((u: any) => u.role === "gerente");
+          gerentesAMostrar = users.filter((u) => u.role === "gerente");
         } else {
-          const gerente = users.find((u: any) => u.id.toString() === selectedTeam);
+          const gerente = users.find((u) => u.id.toString() === selectedTeam);
           if (gerente) gerentesAMostrar = [gerente];
         }
       } else if (currentUser?.role === "gerente") {
@@ -6767,13 +5886,13 @@ const getProgresoMes = (vendedor_id: number) => {
 
       // Vista especial para supervisores (solo sus vendedores directos)
       if (currentUser?.role === "supervisor") {
-        const misVendedores = users.filter((u: any) => 
+        const misVendedores = users.filter((u) => 
           u.role === "vendedor" && u.reportsTo === currentUser.id
         );
         
         const metasDeMisVendedores = metas.filter(m => 
           m.mes === mesActual && 
-          misVendedores.some((v: any) => v.id === m.vendedor_id)
+          misVendedores.some((v) => v.id === m.vendedor_id)
         );
         
         const metaTotal = metasDeMisVendedores.reduce((sum, m) => sum + m.meta_ventas, 0);
@@ -6833,7 +5952,7 @@ const getProgresoMes = (vendedor_id: number) => {
                   </tr>
                 </thead>
                 <tbody>
-                  {misVendedores.map((vendedor: any) => {
+                  {misVendedores.map((vendedor) => {
                     const meta = metas.find(m => 
                       m.vendedor_id === vendedor.id && m.mes === mesActual
                     );
@@ -6902,17 +6021,17 @@ const getProgresoMes = (vendedor_id: number) => {
         );
       }
       
-      return gerentesAMostrar.map((gerente: any) => {
+      return gerentesAMostrar.map((gerente) => {
         // Obtener todos los vendedores de este gerente (incluyendo los de supervisores)
         const descendientes = getDescendantUserIds(gerente.id, childrenIndex);
-        const vendedoresDelEquipo = users.filter((u: any) => 
+        const vendedoresDelEquipo = users.filter((u) => 
           u.role === "vendedor" && descendientes.includes(u.id)
         );
 
         // Calcular estadísticas del equipo
         const metasDelEquipo = metas.filter(m => 
           m.mes === mesActual && 
-          vendedoresDelEquipo.some((v: any) => v.id === m.vendedor_id)
+          vendedoresDelEquipo.some((v) => v.id === m.vendedor_id)
         );
         
         const metaTotalEquipo = metasDelEquipo.reduce((sum, m) => sum + m.meta_ventas, 0);
@@ -6926,7 +6045,7 @@ const getProgresoMes = (vendedor_id: number) => {
           : '0';
 
         // Agrupar vendedores por supervisor
-        const supervisores = users.filter((u: any) => 
+        const supervisores = users.filter((u) => 
           u.role === "supervisor" && u.reportsTo === gerente.id
         );
 
@@ -6972,8 +6091,8 @@ const getProgresoMes = (vendedor_id: number) => {
               {/* Si hay supervisores, agrupar por supervisor */}
               {supervisores.length > 0 ? (
                 <div className="space-y-4">
-                  {supervisores.map((supervisor: any) => {
-                    const vendedoresDelSupervisor = users.filter((u: any) => 
+                  {supervisores.map((supervisor) => {
+                    const vendedoresDelSupervisor = users.filter((u) => 
                       u.role === "vendedor" && u.reportsTo === supervisor.id
                     );
 
@@ -6982,7 +6101,7 @@ const getProgresoMes = (vendedor_id: number) => {
                     // Calcular estadísticas del supervisor
                     const metasDelSupervisor = metas.filter(m => 
                       m.mes === mesActual && 
-                      vendedoresDelSupervisor.some((v: any) => v.id === m.vendedor_id)
+                      vendedoresDelSupervisor.some((v) => v.id === m.vendedor_id)
                     );
                     const metaTotalSup = metasDelSupervisor.reduce((sum, m) => sum + m.meta_ventas, 0);
                     let ventasSup = 0;
@@ -7027,7 +6146,7 @@ const getProgresoMes = (vendedor_id: number) => {
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-gray-100">
-                            {vendedoresDelSupervisor.map((vendedor: any) => {
+                            {vendedoresDelSupervisor.map((vendedor) => {
                               const meta = metas.find(m => m.vendedor_id === vendedor.id && m.mes === mesActual);
                               const progreso = getProgresoMes(vendedor.id);
                               const porcentajeVentas = meta && meta.meta_ventas > 0
@@ -7113,12 +6232,12 @@ const getProgresoMes = (vendedor_id: number) => {
                                       {meta && (
                                         <button
                                           onClick={async () => {
-                                            if (!confirm(`¿Eliminar meta de ${vendedor.name}?`)) return;
+                                            if (!(await confirmar({ titulo: `¿Eliminar meta de ${vendedor.name}?`, confirmarTexto: 'Eliminar', peligro: true }))) return;
                                             try {
                                               await apiDeleteMeta(meta.id);
                                               setMetas(prev => prev.filter(m => m.id !== meta.id));
-                                            } catch (error: any) {
-                                              alert(error.response?.data?.error || 'Error al eliminar');
+                                            } catch (error) {
+                                              avisar(mensajeDeError(error, 'Error al eliminar'));
                                             }
                                           }}
                                           className="px-2 py-1 text-xs rounded bg-red-100 text-red-700 hover:bg-red-200"
@@ -7139,7 +6258,7 @@ const getProgresoMes = (vendedor_id: number) => {
 
                   {/* Vendedores que reportan directamente al gerente */}
                   {(() => {
-                    const vendedoresDirectos = users.filter((u: any) => 
+                    const vendedoresDirectos = users.filter((u) => 
                       u.role === "vendedor" && u.reportsTo === gerente.id
                     );
 
@@ -7164,7 +6283,7 @@ const getProgresoMes = (vendedor_id: number) => {
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-gray-100">
-                            {vendedoresDirectos.map((vendedor: any) => {
+                            {vendedoresDirectos.map((vendedor) => {
                               const meta = metas.find(m => m.vendedor_id === vendedor.id && m.mes === mesActual);
                               const progreso = getProgresoMes(vendedor.id);
                               const porcentajeVentas = meta && meta.meta_ventas > 0
@@ -7249,12 +6368,12 @@ const getProgresoMes = (vendedor_id: number) => {
                                       {meta && (
                                         <button
                                           onClick={async () => {
-                                            if (!confirm(`¿Eliminar meta de ${vendedor.name}?`)) return;
+                                            if (!(await confirmar({ titulo: `¿Eliminar meta de ${vendedor.name}?`, confirmarTexto: 'Eliminar', peligro: true }))) return;
                                             try {
                                               await apiDeleteMeta(meta.id);
                                               setMetas(prev => prev.filter(m => m.id !== meta.id));
-                                            } catch (error: any) {
-                                              alert(error.response?.data?.error || 'Error al eliminar');
+                                            } catch (error) {
+                                              avisar(mensajeDeError(error, 'Error al eliminar'));
                                             }
                                           }}
                                           className="px-2 py-1 text-xs rounded bg-red-100 text-red-700 hover:bg-red-200"
@@ -7288,7 +6407,7 @@ const getProgresoMes = (vendedor_id: number) => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-200">
-                    {vendedoresDelEquipo.map((vendedor: any) => {
+                    {vendedoresDelEquipo.map((vendedor) => {
                       const meta = metas.find(m => m.vendedor_id === vendedor.id && m.mes === mesActual);
                       const progreso = getProgresoMes(vendedor.id);
                       const porcentajeVentas = meta && meta.meta_ventas > 0
@@ -7373,12 +6492,12 @@ const getProgresoMes = (vendedor_id: number) => {
                               {meta && (
                                 <button
                                   onClick={async () => {
-                                    if (!confirm(`¿Eliminar meta de ${vendedor.name}?`)) return;
+                                    if (!(await confirmar({ titulo: `¿Eliminar meta de ${vendedor.name}?`, confirmarTexto: 'Eliminar', peligro: true }))) return;
                                     try {
                                       await apiDeleteMeta(meta.id);
                                       setMetas(prev => prev.filter(m => m.id !== meta.id));
-                                    } catch (error: any) {
-                                      alert(error.response?.data?.error || 'Error al eliminar');
+                                    } catch (error) {
+                                      avisar(mensajeDeError(error, 'Error al eliminar'));
                                     }
                                   }}
                                   className="px-2 py-1 text-xs rounded bg-red-100 text-red-700 hover:bg-red-200"
@@ -7428,7 +6547,7 @@ const getProgresoMes = (vendedor_id: number) => {
             if (selectedTeam !== "todos") {
               const teamUserIds = getTeamUserIds(selectedTeam);
               metasDelMes = metasDelMes.filter(m => teamUserIds.includes(m.vendedor_id));
-            } else if (!["owner", "director"].includes(currentUser?.role)) {
+            } else if (!["owner", "director"].includes(rolActual)) {
               const visibleIds = getAccessibleUserIds(currentUser);
               metasDelMes = metasDelMes.filter(m => visibleIds.includes(m.vendedor_id));
             }
@@ -7446,7 +6565,7 @@ const getProgresoMes = (vendedor_id: number) => {
                 const leadYear = leadDate.getFullYear().toString();
                 return leadMonth === month && leadYear === year;
               });
-              const ventasDelMes = leadsDelMes.filter(l => l.estado === 'vendido').length;
+              const ventasDelMes = leadsDelMes.filter(l => esGanada(l.estado)).length;
               return ventasDelMes >= meta.meta_ventas;
             }).length;
             
@@ -7484,13 +6603,6 @@ const getProgresoMes = (vendedor_id: number) => {
     </div>
   </div>
 )}
-{activeSection === "whatsapp" && currentUser && (
-  <WhatsAppChat
-    currentUser={currentUser}
-    users={users}
-    botApiUrl={WHATSAPP_BOT_URL}
-  />
-)}
 
          {/* MODALES */}
         
@@ -7516,7 +6628,7 @@ const getProgresoMes = (vendedor_id: number) => {
                 <h4 className="font-medium text-gray-800 mb-2">Lead a eliminar:</h4>
                 <div className="text-sm space-y-1">
                   <div><strong>Cliente:</strong> {leadToDelete.nombre}</div>
-                  <div><strong>Teléfono:</strong> {showPhone(leadToDelete.telefono, leadToDelete.estado)}</div>
+                  <div><strong>Teléfono:</strong> {showPhone(leadToDelete.telefono)}</div>
                   <div><strong>{voc('item')}:</strong> {leadToDelete.modelo}</div>
                   <div><strong>Estado:</strong> {estados[leadToDelete.estado]?.label || leadToDelete.estado}</div>
                   <div><strong>Vendedor:</strong> {leadToDelete.vendedor ? userById.get(leadToDelete.vendedor)?.name : 'Sin asignar'}</div>
@@ -7568,69 +6680,54 @@ const getProgresoMes = (vendedor_id: number) => {
           </div>
         )}
 
-        {/* Modal de Confirmación para Eliminar Usuario */}
+        {/* Dar de baja un usuario: muestra qué pasa con sus leads y su equipo antes de confirmar */}
         {showDeleteConfirmModal && userToDelete && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <div className="bg-white rounded-xl p-6 w-full max-w-md">
-              <div className="flex items-center mb-6">
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4" onClick={cerrarBaja}>
+            <div role="dialog" aria-modal="true" aria-labelledby="baja-titulo" className="bg-white rounded-xl p-6 w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center mb-4">
                 <div className="bg-red-100 p-3 rounded-full mr-4">
-                  <Trash2 className="h-6 w-6 text-red-600" />
+                  <UserX className="h-6 w-6 text-red-600" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-semibold text-gray-800">
-                    Confirmar Eliminación
-                  </h3>
-                  <p className="text-sm text-gray-600">
-                    Esta acción no se puede deshacer
-                  </p>
+                  <h3 id="baja-titulo" className="text-lg font-semibold text-gray-800">Dar de baja a {userToDelete.name}</h3>
+                  <p className="text-sm text-gray-600">{roles[userToDelete.role] || userToDelete.role} · {userToDelete.email}</p>
                 </div>
               </div>
 
-              <div className="bg-gray-50 rounded-lg p-4 mb-6">
-                <h4 className="font-medium text-gray-800 mb-2">Usuario a eliminar:</h4>
-                <div className="text-sm space-y-1">
-                  <div><strong>Nombre:</strong> {userToDelete.name}</div>
-                  <div><strong>Email:</strong> {userToDelete.email}</div>
-                  <div><strong>Rol:</strong> {roles[userToDelete.role] || userToDelete.role}</div>
-                </div>
-              </div>
+              {!bajaPrevia ? (
+                <p className="text-sm text-gray-500 py-6 text-center">Revisando sus leads y su equipo…</p>
+              ) : (
+                <ul className="bg-gray-50 rounded-lg p-4 mb-5 text-sm text-gray-700 space-y-2 list-disc pl-8">
+                  <li>No va a poder entrar más y se cierra su sesión abierta.</li>
+                  <li>
+                    {bajaPrevia.leads_abiertos
+                      ? `Sus ${bajaPrevia.leads_abiertos} ${bajaPrevia.leads_abiertos === 1 ? "lead abierto se pasa" : "leads abiertos se reparten"} automáticamente entre los vendedores disponibles, y a cada uno le llega un aviso.`
+                      : "No tiene leads abiertos para repartir."}
+                  </li>
+                  {bajaPrevia.leads_cerrados > 0 && (
+                    <li>Sus {bajaPrevia.leads_cerrados} leads cerrados (ventas y perdidos) quedan a su nombre para los reportes.</li>
+                  )}
+                  {bajaPrevia.subordinados > 0 && (
+                    <li>Las {bajaPrevia.subordinados} personas a su cargo pasan a reportarle a su jefe.</li>
+                  )}
+                  <li>Se puede reactivar después desde "Editar usuario".</li>
+                </ul>
+              )}
 
-              <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-6">
-                <div className="flex">
-                  <div className="flex-shrink-0">
-                    <Bell className="h-5 w-5 text-red-400" />
-                  </div>
-                  <div className="ml-3">
-                    <h4 className="text-sm font-medium text-red-800">
-                      Atención - Eliminación Permanente
-                    </h4>
-                    <div className="mt-2 text-sm text-red-700">
-                      <ul className="list-disc pl-5 space-y-1">
-                        <li>Se eliminará permanentemente del sistema</li>
-                        <li>Se perderá acceso a todas las funcionalidades</li>
-                        <li>No podrá recuperar su cuenta</li>
-                        <li>Los datos históricos se mantendrán para auditoría</li>
-                      </ul>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex space-x-3">
+              <div className="flex flex-col-reverse sm:flex-row gap-3">
                 <button
-                  onClick={confirmDeleteUser}
-                  className="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-medium"
-                >
-                  Sí, Eliminar Usuario
-                </button>
-                <button
-                  onClick={() => {
-                    setShowDeleteConfirmModal(false);
-                    setUserToDelete(null);
-                  }}
-                  className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50"
+                  onClick={cerrarBaja}
+                  disabled={dandoDeBaja}
+                  className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 disabled:opacity-50"
                 >
                   Cancelar
+                </button>
+                <button
+                  onClick={confirmDeleteUser}
+                  disabled={!bajaPrevia || dandoDeBaja}
+                  className="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-medium disabled:opacity-50"
+                >
+                  {dandoDeBaja ? "Dando de baja…" : "Dar de baja"}
                 </button>
               </div>
             </div>
@@ -7666,7 +6763,7 @@ const getProgresoMes = (vendedor_id: number) => {
                     </div>
                     <div>
                       <span className="font-medium text-gray-600">Teléfono:</span>{" "}
-                      {showPhone(leadToReassign.telefono, leadToReassign.estado)}
+                      {showPhone(leadToReassign.telefono)}
                     </div>
                     <div>
                       <span className="font-medium text-gray-600">{voc('item')}:</span>{" "}
@@ -7732,10 +6829,10 @@ const getProgresoMes = (vendedor_id: number) => {
                     </div>
 
                     {/* Lista de vendedores disponibles */}
-                    {getAvailableVendorsForReassign().map((vendedor: any) => {
+                    {getAvailableVendorsForReassign().map((vendedor) => {
                       const vendedorLeads = leads.filter((l) => l.vendedor === vendedor.id);
                       const vendedorVentas = vendedorLeads.filter(
-                        (l) => l.estado === "vendido"
+                        (l) => esGanada(l.estado)
                       ).length;
                       const conversion =
                         vendedorLeads.length > 0
@@ -7927,10 +7024,10 @@ const getProgresoMes = (vendedor_id: number) => {
             </div>
 
             {/* Lista de vendedores disponibles */}
-            {getAvailableVendorsForReassign().map((vendedor: any) => {
+            {getAvailableVendorsForReassign().map((vendedor) => {
               const vendedorLeads = leads.filter((l) => l.vendedor === vendedor.id);
               const vendedorVentas = vendedorLeads.filter(
-                (l) => l.estado === "vendido"
+                (l) => esGanada(l.estado)
               ).length;
               const conversion =
                 vendedorLeads.length > 0
@@ -8037,7 +7134,7 @@ const getProgresoMes = (vendedor_id: number) => {
                   <span className="font-medium">Cliente:</span>{" "}
                   {editingLeadObservaciones.nombre} |{" "}
                   <span className="font-medium ml-2">Teléfono:</span>{" "}
-                  {showPhone(editingLeadObservaciones.telefono, editingLeadObservaciones.estado)} |{" "}
+                  {showPhone(editingLeadObservaciones.telefono)} |{" "}
                   <span className="font-medium ml-2">{voc('item')}:</span>{" "}
                   {editingLeadObservaciones.modelo}
                 </p>
@@ -8117,7 +7214,7 @@ const getProgresoMes = (vendedor_id: number) => {
                   <span className="font-medium">Cliente:</span>{" "}
                   {viewingLeadHistorial.nombre} |{" "}
                   <span className="font-medium ml-2">Teléfono:</span>{" "}
-                  {showPhone(viewingLeadHistorial.telefono, viewingLeadHistorial.estado)} |{" "}
+                  {showPhone(viewingLeadHistorial.telefono)} |{" "}
                   <span className="font-medium ml-2">{voc('item')}:</span>{" "}
                   {viewingLeadHistorial.modelo}
                 </p>
@@ -8132,10 +7229,10 @@ const getProgresoMes = (vendedor_id: number) => {
                   </p>
                 ) : (
                   <div className="space-y-3">
-                    {historialData.map((entry: any, index: number) => (
+                    {historialData.map((entry, index) => (
                       <div key={index} className={`border-l-4 ${entry.action === 'creacion' ? 'border-green-500' : 'border-blue-500'} pl-4 py-2`}>
                         <div className="flex items-center justify-between">
-                          <span className={`px-2 py-1 rounded-full text-xs font-medium text-white ${entry.action === 'creacion' ? 'bg-green-500' : entry.field_name === 'Estado' ? (estados[entry.new_value]?.color || 'bg-blue-500') : 'bg-blue-500'}`}>
+                          <span className={`px-2 py-1 rounded-full text-xs font-medium text-white ${entry.action === 'creacion' ? 'bg-green-500' : entry.field_name === 'Estado' ? (estados[entry.new_value ?? '']?.color || 'bg-blue-500') : 'bg-blue-500'}`}>
                             {entry.action === 'creacion' ? '\u2728 Lead Creado' : entry.field_name || 'Cambio'}
                           </span>
                           <span className="text-xs text-gray-500">
@@ -8147,7 +7244,7 @@ const getProgresoMes = (vendedor_id: number) => {
                           <div className="text-sm text-gray-700 mt-1">
                             <span className="text-red-500 line-through">{entry.old_value || '(vac\u00edo)'}</span>
                             {" \u2192 "}
-                            <span className="text-green-600 font-medium">{entry.field_name === 'Estado' ? (estados[entry.new_value]?.label || entry.new_value) : (entry.new_value || '(vac\u00edo)')}</span>
+                            <span className="text-green-600 font-medium">{entry.field_name === 'Estado' ? (estados[entry.new_value ?? '']?.label || entry.new_value) : (entry.new_value || '(vac\u00edo)')}</span>
                           </div>
                         )}
                         <p className="text-xs text-gray-500 mt-1">
@@ -8289,7 +7386,7 @@ const getProgresoMes = (vendedor_id: number) => {
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                   >
                     <option value="">Sin asignar</option>
-                    {getAvailableVendorsForAssignment().map((u: any) => (
+                    {getAvailableVendorsForAssignment().map((u) => (
                       <option key={u.id} value={u.id}>
                         {u.name} - {userById.get(u.reportsTo)?.name ? `Equipo ${userById.get(u.reportsTo)?.name}` : 'Sin equipo'} ✓ Activo
                       </option>
@@ -8359,87 +7456,6 @@ const getProgresoMes = (vendedor_id: number) => {
           </div>
         )}
 
-        {/* Modal: Nuevo Evento */}
-        {showNewEventModal && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <div className="bg-white rounded-xl p-6 w-full max-w-lg">
-              <div className="flex justify-between items-center mb-6">
-                <h3 className="text-xl font-semibold text-gray-800">Nuevo Evento</h3>
-                <button onClick={() => setShowNewEventModal(false)}>
-                  <X size={24} className="text-gray-600" />
-                </button>
-              </div>
-
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Título *
-                  </label>
-                  <input
-                    type="text"
-                    id="ev-title"
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Fecha *
-                  </label>
-                  <input
-                    type="date"
-                    id="ev-date"
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Hora
-                  </label>
-                  <input
-                    type="time"
-                    id="ev-time"
-                    defaultValue="09:00"
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Usuario
-                  </label>
-                  <select
-                    id="ev-user"
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                    defaultValue={currentUser?.id}
-                  >
-                    <option value={currentUser?.id}>{currentUser?.name} (Yo)</option>
-                    {visibleUsers
-                      .filter((u: any) => u.id !== currentUser?.id)
-                      .map((u: any) => (
-                        <option key={u.id} value={u.id}>
-                          {u.name}
-                        </option>
-                      ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="flex space-x-3 pt-6">
-                <button
-                  onClick={createEvent}
-                  className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
-                >
-                  Crear Evento
-                </button>
-                <button
-                  onClick={() => setShowNewEventModal(false)}
-                  className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50"
-                >
-                  Cancelar
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* Modal: Usuario */}
         {showUserModal && (
@@ -8500,9 +7516,9 @@ const getProgresoMes = (vendedor_id: number) => {
                         try {
                           const { data } = await api.post(`/users/${editingUser.id}/invitar`);
                           if (!data.enviada && data.link) mostrarLinkCopiable({ titulo: 'Link de invitación', mensaje: `No pudimos mandarle el email a ${editingUser.email}. Pasale este link para que elija su contraseña:`, link: data.link, ayuda: AYUDA_INVITACION });
-                          else alert(data.enviada ? `Le mandamos a ${editingUser.email} un link para elegir su contraseña.` : 'No se pudo mandar el email.');
-                        } catch (e: any) {
-                          alert(e?.response?.data?.error || 'No se pudo mandar el email');
+                          else avisar(data.enviada ? `Le mandamos a ${editingUser.email} un link para elegir su contraseña.` : 'No se pudo mandar el email.');
+                        } catch (e) {
+                          avisar(mensajeDeError(e, 'No se pudo mandar el email'));
                         }
                       }}>
                       Mandarle un link para elegir contraseña
@@ -8514,9 +7530,9 @@ const getProgresoMes = (vendedor_id: number) => {
                         try {
                           const { data } = await api.post(`/users/${editingUser.id}/recuperar`);
                           if (!data.enviada && data.link) mostrarLinkCopiable({ titulo: 'Recuperar contraseña', mensaje: `No pudimos mandarle el email a ${editingUser.email}. Pasale este link para que elija una contraseña nueva:`, link: data.link, ayuda: AYUDA_RECUPERACION });
-                          else alert(data.enviada ? `Le mandamos a ${editingUser.email} un link para recuperar su contraseña.` : 'No se pudo mandar el email.');
-                        } catch (e: any) {
-                          alert(e?.response?.data?.error || 'No se pudo generar el link');
+                          else avisar(data.enviada ? `Le mandamos a ${editingUser.email} un link para recuperar su contraseña.` : 'No se pudo mandar el email.');
+                        } catch (e) {
+                          avisar(mensajeDeError(e, 'No se pudo generar el link'));
                         }
                       }}>
                       Link para recuperar contraseña
@@ -8529,6 +7545,7 @@ const getProgresoMes = (vendedor_id: number) => {
                   </label>
                   <select
                     value={modalRole}
+                    disabled={editingUser?.id === currentUser?.id}
                     onChange={(e) => {
                       const newRole = e.target.value as typeof modalRole;
                       setModalRole(newRole);
@@ -8537,7 +7554,7 @@ const getProgresoMes = (vendedor_id: number) => {
                     }}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                   >
-                    {validRolesByUser(currentUser).map((role: string) => (
+                    {rolesParaModal(editingUser).map((role: string) => (
                       <option key={role} value={role}>
                         {roles[role] || role}
                       </option>
@@ -8558,7 +7575,7 @@ const getProgresoMes = (vendedor_id: number) => {
                       }
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                     >
-                      {validManagersByRole(modalRole).map((manager: any) => (
+                      {validManagersByRole(modalRole).map((manager) => (
                         <option key={manager.id} value={manager.id}>
                           {manager.name} ({roles[manager.role] || manager.role})
                         </option>
@@ -8570,21 +7587,17 @@ const getProgresoMes = (vendedor_id: number) => {
                   <input
                     type="checkbox"
                     id="u-active"
-                    defaultChecked={editingUser?.active !== false}
+                    defaultChecked={editingUser ? !!Number(editingUser.active ?? 1) : true}
+                    disabled={editingUser?.id === currentUser?.id}
                     className="rounded border-gray-300 text-blue-600 focus:ring-2 focus:ring-blue-500"
                   />
                   <label htmlFor="u-active" className="text-sm text-gray-700">
                     Usuario activo
                   </label>
                 </div>
-                {modalRole === "vendedor" && (
-                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
-                    <p className="text-sm text-blue-700">
-                      <strong>Nota:</strong> Los vendedores desactivados pueden seguir usando el CRM 
-                      para gestionar sus leads existentes, pero no recibirán leads nuevos automáticamente.
-                    </p>
-                  </div>
-                )}
+                <p className="text-xs text-gray-500 -mt-2">
+                  Un usuario inactivo no puede entrar ni recibe leads; al desactivarlo, sus leads abiertos se reparten.
+                </p>
 
                 <div className="bg-gray-50 border border-gray-200 rounded-lg p-3">
                   <h4 className="text-sm font-medium text-gray-800 mb-2">
@@ -8635,9 +7648,10 @@ const getProgresoMes = (vendedor_id: number) => {
               <div className="flex space-x-3 pt-6">
                 <button
                   onClick={saveUser}
-                  className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium"
+                  disabled={guardandoUsuario}
+                  className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium disabled:opacity-50"
                 >
-                  {editingUser ? "Actualizar" : "Crear"} Usuario
+                  {guardandoUsuario ? "Guardando…" : `${editingUser ? "Guardar" : "Crear"} usuario`}
                 </button>
                 <button
                   onClick={() => setShowUserModal(false)}
@@ -8649,349 +7663,6 @@ const getProgresoMes = (vendedor_id: number) => {
             </div>
           </div>
         )}
-{/* Modal: Seleccionar Presupuesto para enviar por WhatsApp */}
-{showPresupuestoSelectModal && selectedLeadForPresupuesto && (
-  <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-    <div className="bg-white rounded-xl p-6 w-full max-w-4xl max-h-[90vh] overflow-y-auto">
-      <div className="flex justify-between items-center mb-6">
-        <div>
-          <h3 className="text-xl font-semibold text-gray-800">
-            Enviar Presupuesto a {selectedLeadForPresupuesto.nombre}
-          </h3>
-          <p className="text-sm text-gray-600">
-            Selecciona una plantilla para enviar por WhatsApp
-          </p>
-        </div>
-        <button
-          onClick={() => {
-            setShowPresupuestoSelectModal(false);
-            setSelectedLeadForPresupuesto(null);
-          }}
-        >
-          <X size={24} className="text-gray-600" />
-        </button>
-      </div>
-
-      {presupuestos.length === 0 ? (
-        <div className="text-center py-12">
-          <FileText size={48} className="mx-auto text-gray-300 mb-4" />
-          <p className="text-gray-500">No hay plantillas de presupuesto disponibles</p>
-          <p className="text-sm text-gray-400 mt-2">
-            Contacta al administrador para crear plantillas
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {presupuestos.map((presupuesto) => (
-            <div
-              key={presupuesto.id}
-              onClick={() => {
-                // Generar mensaje de WhatsApp
-                const lead = selectedLeadForPresupuesto;
-                
-                let mensaje = `Hola ${lead.nombre}! 👋\n\n`;
-                mensaje += `Te envío la cotización del *${presupuesto.marca} ${presupuesto.modelo}*\n\n`;
-                
-                if (presupuesto.precio_contado) {
-                  mensaje += `💰 *PRECIO CONTADO:* ${presupuesto.precio_contado}\n`;
-                }
-                
-                if (presupuesto.anticipo) {
-                  mensaje += `📊 *ANTICIPO:* ${presupuesto.anticipo}\n`;
-                }
-                
-                if (presupuesto.planes_cuotas) {
-                  mensaje += `\n💳 *PLANES DE FINANCIACIÓN:*\n`;
-                  const planes = typeof presupuesto.planes_cuotas === 'string' 
-                    ? JSON.parse(presupuesto.planes_cuotas) 
-                    : presupuesto.planes_cuotas;
-                  
-                  Object.entries(planes).forEach(([cuotas, valor]) => {
-                    mensaje += `   • ${cuotas} cuotas: ${valor}\n`;
-                  });
-                }
-                
-                if (presupuesto.bonificaciones) {
-                  mensaje += `\n🎁 *BONIFICACIONES:*\n${presupuesto.bonificaciones}\n`;
-                }
-                
-                if (presupuesto.especificaciones_tecnicas) {
-                  mensaje += `\n📋 *CARACTERÍSTICAS:*\n${presupuesto.especificaciones_tecnicas}\n`;
-                }
-                
-                if (lead.infoUsado) {
-                  mensaje += `\n🚗 *TU VEHÍCULO USADO:* ${lead.infoUsado}\n`;
-                  mensaje += `(Se considera como parte de pago)\n`;
-                }
-                
-                mensaje += `\n¿Te gustaría coordinar una visita al showroom para verlo personalmente?\n\n`;
-                mensaje += `Saludos! 😊`;
-                
-                // Abrir WhatsApp
-                const phoneNumber = lead.telefono.replace(/\D/g, '');
-                const whatsappUrl = `https://wa.me/${phoneNumber}?text=${encodeURIComponent(mensaje)}`;
-                window.open(whatsappUrl, '_blank');
-                
-                // Cerrar modal
-                setShowPresupuestoSelectModal(false);
-                setSelectedLeadForPresupuesto(null);
-              }}
-              className="cursor-pointer border-2 border-gray-200 rounded-xl overflow-hidden hover:border-purple-500 hover:shadow-lg transition-all"
-            >
-              {presupuesto.imagen_url && (
-                <div className="h-40 bg-gray-200 overflow-hidden">
-                  <img
-                    src={presupuesto.imagen_url}
-                    alt={presupuesto.modelo}
-                    className="w-full h-full object-cover"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = 'https://via.placeholder.com/400x300?text=Sin+Imagen';
-                    }}
-                  />
-                </div>
-              )}
-              <div className="p-4">
-                <h4 className="text-lg font-bold text-gray-900">
-                  {presupuesto.marca} {presupuesto.modelo}
-                </h4>
-                
-                {presupuesto.precio_contado && (
-                  <div className="mt-2 p-2 bg-green-50 rounded">
-                    <p className="text-xs text-gray-600">Precio Contado</p>
-                    <p className="text-lg font-bold text-green-600">
-                      {presupuesto.precio_contado}
-                    </p>
-                  </div>
-                )}
-                
-                {presupuesto.anticipo && (
-                  <p className="mt-2 text-sm text-gray-600">
-                    <strong>Anticipo:</strong> {presupuesto.anticipo}
-                  </p>
-                )}
-                
-                <div className="mt-3 flex items-center justify-between">
-                  <span className="text-xs text-gray-500">
-                    Click para enviar por WhatsApp
-                  </span>
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" className="text-green-600">
-                    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893A11.821 11.821 0 0020.89 3.587"/>
-                  </svg>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="mt-6 flex justify-end">
-        <button
-          onClick={() => {
-            setShowPresupuestoSelectModal(false);
-            setSelectedLeadForPresupuesto(null);
-          }}
-          className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50"
-        >
-          Cancelar
-        </button>
-      </div>
-    </div>
-  </div>
-)}
-       {/* Modal: Presupuesto */}
-{showPresupuestoModal && (
-  <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-    <div className="bg-white rounded-xl p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-      <div className="flex justify-between items-center mb-6">
-        <h3 className="text-xl font-semibold text-gray-800">
-          {editingPresupuesto ? "Editar Plantilla" : "Nueva Plantilla de Presupuesto"}
-        </h3>
-        <button onClick={() => {
-          setShowPresupuestoModal(false);
-          setEditingPresupuesto(null);
-        }}>
-          <X size={24} className="text-gray-600" />
-        </button>
-      </div>
-
-      <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Marca *
-            </label>
-            <input
-              type="text"
-              id="pres-marca"
-              defaultValue={editingPresupuesto?.marca || ""}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-              placeholder={`ej: ${tenant.config.marca_default || "marca"}`}
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Modelo *
-            </label>
-            <input
-              type="text"
-              id="pres-modelo"
-              defaultValue={editingPresupuesto?.modelo || ""}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-              placeholder="ej: Cruze LT"
-            />
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            URL de Imagen
-          </label>
-          <input
-            type="url"
-            id="pres-imagen"
-            defaultValue={editingPresupuesto?.imagen_url || ""}
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-            placeholder="https://ejemplo.com/imagen.jpg"
-          />
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Precio Contado
-          </label>
-          <input
-            type="text"
-            id="pres-precio"
-            defaultValue={editingPresupuesto?.precio_contado || ""}
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-            placeholder="ej: $25.000.000"
-          />
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Anticipo
-          </label>
-          <input
-            type="text"
-            id="pres-anticipo"
-            defaultValue={editingPresupuesto?.anticipo || ""}
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-            placeholder="ej: 30% - $7.500.000"
-          />
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Bonificaciones
-          </label>
-          <textarea
-            id="pres-bonificaciones"
-            defaultValue={editingPresupuesto?.bonificaciones || ""}
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 h-20 resize-none"
-            placeholder="ej: Bonificación por pago contado: $500.000"
-          />
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Especificaciones Técnicas
-          </label>
-          <textarea
-            id="pres-specs"
-            defaultValue={editingPresupuesto?.especificaciones_tecnicas || ""}
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 h-24 resize-none"
-            placeholder="Motor, transmisión, equipamiento, etc."
-          />
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Planes de Cuotas (JSON)
-          </label>
-          <textarea
-            id="pres-cuotas"
-            defaultValue={editingPresupuesto?.planes_cuotas ? JSON.stringify(editingPresupuesto.planes_cuotas, null, 2) : ""}
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 h-24 resize-none font-mono text-xs"
-            placeholder='{"12": "cuota de $2.000.000", "24": "cuota de $1.100.000"}'
-          />
-          <p className="text-xs text-gray-500 mt-1">
-            Formato JSON opcional. Ejemplo: {`{"12": "cuota $X", "24": "cuota $Y"}`}
-          </p>
-        </div>
-      </div>
-
-      <div className="flex space-x-3 pt-6">
-        <button
-          onClick={async () => {
-            const marca = (document.getElementById("pres-marca") as HTMLInputElement)?.value?.trim();
-            const modelo = (document.getElementById("pres-modelo") as HTMLInputElement)?.value?.trim();
-            const imagen_url = (document.getElementById("pres-imagen") as HTMLInputElement)?.value?.trim();
-            const precio_contado = (document.getElementById("pres-precio") as HTMLInputElement)?.value?.trim();
-            const anticipo = (document.getElementById("pres-anticipo") as HTMLInputElement)?.value?.trim();
-            const bonificaciones = (document.getElementById("pres-bonificaciones") as HTMLTextAreaElement)?.value?.trim();
-            const especificaciones_tecnicas = (document.getElementById("pres-specs") as HTMLTextAreaElement)?.value?.trim();
-            const cuotasStr = (document.getElementById("pres-cuotas") as HTMLTextAreaElement)?.value?.trim();
-
-            if (!marca || !modelo) {
-              alert("Marca y Modelo son obligatorios");
-              return;
-            }
-
-            let planes_cuotas = null;
-            if (cuotasStr) {
-              try {
-                planes_cuotas = JSON.parse(cuotasStr);
-              } catch (e) {
-                alert("El formato de Planes de Cuotas no es JSON válido");
-                return;
-              }
-            }
-
-            const data: any = {
-              marca,
-              modelo,
-              imagen_url: imagen_url || null,
-              precio_contado: precio_contado || null,
-              anticipo: anticipo || null,
-              bonificaciones: bonificaciones || null,
-              especificaciones_tecnicas: especificaciones_tecnicas || null,
-              planes_cuotas,
-              activo: true,
-            };
-
-            try {
-              if (editingPresupuesto) {
-                const updated = await apiUpdatePresupuesto(editingPresupuesto.id, data);
-                setPresupuestos(prev => prev.map(p => p.id === editingPresupuesto.id ? updated : p));
-              } else {
-                const created = await apiCreatePresupuesto(data);
-                setPresupuestos(prev => [created, ...prev]);
-              }
-              setShowPresupuestoModal(false);
-              setEditingPresupuesto(null);
-            } catch (e: any) {
-              console.error("Error al guardar presupuesto:", e);
-              alert(`Error: ${e?.response?.data?.error || e.message}`);
-            }
-          }}
-          className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium"
-        >
-          {editingPresupuesto ? "Actualizar" : "Crear"} Plantilla
-        </button>
-        <button
-          onClick={() => {
-            setShowPresupuestoModal(false);
-            setEditingPresupuesto(null);
-          }}
-          className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50"
-        >
-          Cancelar
-        </button>
-      </div>
-    </div>
-  </div>
-)}
 {/* Modal: Presupuesto Personalizado */}
 {showPresupuestoPersonalizadoModal && leadParaPresupuesto && (
   <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
@@ -9011,7 +7682,7 @@ const getProgresoMes = (vendedor_id: number) => {
               Generar Presupuesto para {leadParaPresupuesto.nombre}
             </h3>
             <p className="text-sm text-gray-600">
-              Tel: {showPhone(leadParaPresupuesto.telefono, leadParaPresupuesto.estado)}
+              Tel: {showPhone(leadParaPresupuesto.telefono)}
             </p>
           </div>
           <button
@@ -9161,14 +7832,6 @@ const getProgresoMes = (vendedor_id: number) => {
     className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-1 focus:ring-blue-500"
   />
 </div>
-            <button
-              onClick={() => {
-                // Lógica para agregar otra cuota
-              }}
-              className="w-full py-2 text-sm border-2 border-dashed border-gray-300 rounded-md text-gray-600 hover:border-blue-400 hover:text-blue-600 transition-colors"
-            >
-              + Agregar cuota
-            </button>
 
             <div>
               <label className="block text-sm font-bold text-gray-700 mb-1">
@@ -9346,9 +8009,10 @@ const getProgresoMes = (vendedor_id: number) => {
           </button>
           <button
             onClick={handleGenerarPresupuestoPDF}
-            className="flex-1 px-4 py-3 text-sm font-bold bg-gradient-to-r from-green-500 to-blue-500 text-white rounded-lg hover:from-green-600 hover:to-blue-600 transition-all shadow-md hover:shadow-lg"
+            disabled={generandoPdf}
+            className="flex-1 px-4 py-3 text-sm font-bold bg-gradient-to-r from-green-500 to-blue-500 text-white rounded-lg hover:from-green-600 hover:to-blue-600 transition-all shadow-md hover:shadow-lg disabled:opacity-60"
           >
-            ✅ Generar este PDF
+            {generandoPdf ? 'Generando PDF…' : '✅ Generar este PDF'}
           </button>
         </div>
       </div>
@@ -9365,7 +8029,7 @@ const getProgresoMes = (vendedor_id: number) => {
             📅 Recordatorios - {leadParaRecordatorios.nombre}
           </h3>
           <p className="text-sm text-gray-600">
-            {showPhone(leadParaRecordatorios.telefono, leadParaRecordatorios.estado)} | {leadParaRecordatorios.modelo}
+            {showPhone(leadParaRecordatorios.telefono)} | {leadParaRecordatorios.modelo}
           </p>
         </div>
         <button
@@ -9690,7 +8354,7 @@ const getProgresoMes = (vendedor_id: number) => {
             const usado = cotizacionActual.valorUsado || 0;
 
             if (precio === 0) {
-              alert('Ingresa el precio del vehículo');
+              avisar('Ingresa el precio del vehículo');
               return;
             }
 
@@ -9849,7 +8513,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
                 mensaje += `\n¿Te gustaría coordinar una visita al showroom para verlo personalmente?\n\n`;
                 mensaje += `Saludos! 😊`;
                 
-                const phoneNumber = lead.telefono.replace(/\D/g, '');
+                const phoneNumber = telefonoInternacional(lead.telefono);
                 const whatsappUrl = `https://wa.me/${phoneNumber}?text=${encodeURIComponent(mensaje)}`;
                 window.open(whatsappUrl, '_blank');
                 
@@ -9910,7 +8574,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
             <button
               key={key}
               onClick={() => {
-                const phoneNumber = leadParaWhatsApp.telefono.replace(/\D/g, '');
+                const phoneNumber = telefonoInternacional(leadParaWhatsApp.telefono);
                 const whatsappUrl = `https://wa.me/${phoneNumber}?text=${encodeURIComponent(mensaje)}`;
                 window.open(whatsappUrl, '_blank');
                 
@@ -9947,7 +8611,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
         {/* Opción de mensaje personalizado */}
         <button
           onClick={() => {
-            const phoneNumber = leadParaWhatsApp.telefono.replace(/\D/g, '');
+            const phoneNumber = telefonoInternacional(leadParaWhatsApp.telefono);
             const mensaje = `Hola ${leadParaWhatsApp.nombre}! Soy ${currentUser?.name} de ${nombreMarca}. `;
             const whatsappUrl = `https://wa.me/${phoneNumber}?text=${encodeURIComponent(mensaje)}`;
             window.open(whatsappUrl, '_blank');
@@ -9979,7 +8643,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
             Notas Internas del Equipo
           </h3>
           <p className="text-sm text-gray-600 mt-1">
-            {leadParaNotas.nombre} - {showPhone(leadParaNotas.telefono, leadParaNotas.estado)} | {leadParaNotas.modelo}
+            {leadParaNotas.nombre} - {showPhone(leadParaNotas.telefono)} | {leadParaNotas.modelo}
           </p>
           <p className="text-xs text-gray-500 mt-1">
             💡 Estas notas son privadas y solo las ve el equipo interno
@@ -10143,8 +8807,8 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
           >
             <option value="">Seleccionar vendedor</option>
             {getVisibleUsers()
-              .filter((u: any) => u.role === "vendedor" && u.active)
-              .map((vendedor: any) => (
+              .filter((u) => u.role === "vendedor" && u.active)
+              .map((vendedor) => (
                 <option key={vendedor.id} value={vendedor.id}>
                   {vendedor.name} - {userById.get(vendedor.reportsTo)?.name || 'Sin supervisor'}
                 </option>
@@ -10222,7 +8886,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
     );
 
     if (!vendedor_id || !mes || !meta_ventas || !meta_leads) {
-      alert('Por favor completa todos los campos');
+      avisar('Por favor completa todos los campos');
       return;
     }
 
@@ -10247,10 +8911,10 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
 
       setShowMetasModal(false);
       setEditingMeta(null);
-      alert('Meta guardada exitosamente');
-    } catch (error: any) {
+      avisar('Meta guardada exitosamente');
+    } catch (error) {
       console.error('Error guardando meta:', error);
-      alert(error.response?.data?.error || 'Error al guardar la meta');
+      avisar(mensajeDeError(error, 'Error al guardar la meta'));
     }
   }}
           className="flex-1 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 font-medium"
@@ -10280,7 +8944,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
             📋 Asignar Tarea a Vendedor
           </h3>
           <p className="text-sm text-gray-600 mt-1">
-            Lead: {leadParaAsignarTarea.nombre} - {showPhone(leadParaAsignarTarea.telefono, leadParaAsignarTarea.estado)}
+            Lead: {leadParaAsignarTarea.nombre} - {showPhone(leadParaAsignarTarea.telefono)}
           </p>
         </div>
         <button
@@ -10303,7 +8967,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
           </div>
           <div>
             <span className="font-medium text-gray-700">Teléfono:</span>{" "}
-            <span className="text-gray-900">{showPhone(leadParaAsignarTarea.telefono, leadParaAsignarTarea.estado)}</span>
+            <span className="text-gray-900">{showPhone(leadParaAsignarTarea.telefono)}</span>
           </div>
           <div>
             <span className="font-medium text-gray-700">{voc('item')}:</span>{" "}
@@ -10326,8 +8990,8 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
           </label>
           <div className="space-y-2 max-h-48 overflow-y-auto border border-gray-200 rounded-lg p-3">
             {getVisibleUsers()
-              .filter((u: any) => u.role === "vendedor" && u.active)
-              .map((vendedor: any) => {
+              .filter((u) => u.role === "vendedor" && u.active)
+              .map((vendedor) => {
                 const tareasActuales = tareasPendientes.filter(
                   t => t.asignadoA === vendedor.id && !t.completada
                 ).length;
@@ -10567,6 +9231,9 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
             type="text"
             placeholder="Buscar por nombre, teléfono o modelo..."
             id="buscar-lead-tarea"
+            aria-label="Buscar lead"
+            value={busquedaLeadTarea}
+            onChange={(e) => setBusquedaLeadTarea(e.target.value)}
             className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
           />
         </div>
@@ -10575,18 +9242,21 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
       {/* Lista de leads */}
       <div className="space-y-2 max-h-96 overflow-y-auto">
         {(() => {
-          const searchTerm = (document.getElementById('buscar-lead-tarea') as HTMLInputElement)?.value?.toLowerCase() || '';
-          
-          return getFilteredLeads()
-            .filter(l => 
-              l.estado !== 'vendido' && 
-              l.estado !== 'numero_invalido' &&
+          const searchTerm = busquedaLeadTarea.trim().toLowerCase();
+          const candidatos = getFilteredLeads()
+            .filter(l =>
+              estados[l.estado]?.tipo === 'abierta' &&
               l.vendedor &&
-              (searchTerm === '' || 
-               l.nombre.toLowerCase().includes(searchTerm) ||
-               l.telefono.includes(searchTerm) ||
-               l.modelo.toLowerCase().includes(searchTerm))
-            )
+              (searchTerm === '' ||
+               String(l.nombre || '').toLowerCase().includes(searchTerm) ||
+               String(l.telefono || '').includes(searchTerm) ||
+               String(l.modelo || '').toLowerCase().includes(searchTerm))
+            );
+          if (!candidatos.length) {
+            return <p className="py-6 text-center text-sm text-gray-500">{searchTerm ? 'Ningún lead abierto coincide con la búsqueda.' : 'No hay leads abiertos asignados para darles una tarea.'}</p>;
+          }
+          return candidatos
+            .slice(0, 100)
             .map(lead => {
               const vendedor = lead.vendedor ? userById.get(lead.vendedor) : null;
               
@@ -10609,7 +9279,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
                         </div>
                         <div>
                           <p className="font-semibold text-gray-900">{lead.nombre}</p>
-                          <p className="text-sm text-gray-600">{showPhone(lead.telefono, lead.estado)} • {lead.modelo}</p>
+                          <p className="text-sm text-gray-600">{showPhone(lead.telefono)} • {lead.modelo}</p>
                           <div className="flex items-center space-x-2 mt-1">
                             <span className={`px-2 py-0.5 rounded-full text-xs font-medium text-white ${estados[lead.estado]?.color || "bg-gray-500"}`}>
                               {estados[lead.estado]?.label || "Desconocido"}
@@ -10638,7 +9308,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
 
       {(() => {
         const leadsDisponibles = getFilteredLeads().filter(l => 
-          l.estado !== 'vendido' && 
+          !esGanada(l.estado) && 
           l.estado !== 'numero_invalido' &&
           l.vendedor
         );

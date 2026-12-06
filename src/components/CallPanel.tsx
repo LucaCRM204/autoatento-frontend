@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { PhoneOff, Clock, Save } from 'lucide-react';
 import { getTenantSlug } from '../tenant/store';
+import { linkWhatsApp } from '../utils/telefono';
 
 type Props = {
   lead: { id: number; nombre: string; telefono: string };
@@ -16,10 +17,9 @@ export default function CallPanel({ lead, onClose, onCallSaved, apiUrl, token }:
   const [resultado, setResultado] = useState<string>('contactado');
   const [notas, setNotas] = useState('');
   const [saving, setSaving] = useState(false);
-  const timerRef = useRef<any>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const startRef = useRef<number>(Date.now());
 
-  const cleanPhone = (tel: string) => tel.replace(/\D/g, '');
 
   useEffect(() => {
     return () => {
@@ -28,8 +28,7 @@ export default function CallPanel({ lead, onClose, onCallSaved, apiUrl, token }:
   }, []);
 
   const openWhatsApp = () => {
-    const phone = cleanPhone(lead.telefono);
-    window.open(`https://web.whatsapp.com/send?phone=${phone}`, '_blank');
+    window.open(linkWhatsApp(lead.telefono), '_blank');
   };
 
   const startCall = () => {
@@ -60,7 +59,7 @@ export default function CallPanel({ lead, onClose, onCallSaved, apiUrl, token }:
         headers,
         body: JSON.stringify({
           lead_id: lead.id,
-          telefono: cleanPhone(lead.telefono),
+          telefono: String(lead.telefono || '').replace(/[^\d+]/g, ''),
           duracion_segundos: duration,
           resultado,
           notas
@@ -108,7 +107,7 @@ export default function CallPanel({ lead, onClose, onCallSaved, apiUrl, token }:
         <div className="p-6">
           {stage === 'ready' && (
             <div className="space-y-3">
-              <p className="text-sm text-gray-500 text-center mb-2">Se abrirá WhatsApp Web — llamá desde ahí</p>
+              <p className="text-sm text-gray-500 text-center mb-2">Se abre WhatsApp — llamá desde ahí</p>
               <button
                 onClick={startCall}
                 className="w-full py-3 bg-green-600 text-white rounded-xl font-medium hover:bg-green-700 flex items-center justify-center gap-2"
@@ -119,7 +118,7 @@ export default function CallPanel({ lead, onClose, onCallSaved, apiUrl, token }:
                 Abrir WhatsApp e iniciar llamada
               </button>
               <button
-                onClick={() => setStage('notes')}
+                onClick={() => { setResultado('no_atendio'); setStage('notes'); }}
                 className="w-full py-3 bg-gray-100 text-gray-700 rounded-xl font-medium hover:bg-gray-200 flex items-center justify-center gap-2"
               >
                 <PhoneOff size={18} />

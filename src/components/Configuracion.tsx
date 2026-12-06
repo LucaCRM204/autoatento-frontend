@@ -10,8 +10,9 @@
  * volver a la plantilla del rubro.
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { confirmar, mensajeDeError, pedirTexto } from '../ui/avisos';
 import { api } from '../api';
-import { aplicarCrm, colorFuerte, colorSuave, type CrmConfig } from '../tenant/crm';
+import { aplicarCrm, colorFuerte, colorSuave, type CrmConfig, type TipoCampo, type TipoEtapa } from '../tenant/crm';
 import { urlRecurso } from '../tenant/store';
 import IaDelNegocio from './IaDelNegocio';
 
@@ -87,8 +88,8 @@ export default function Configuracion({ onMarcaCambiada }: { onMarcaCambiada?: (
       const { data } = await api.get('/configuracion');
       setVista(data);
       setError('');
-    } catch (e: any) {
-      setError(e?.response?.data?.error || 'No se pudo cargar la configuración');
+    } catch (e) {
+      setError(mensajeDeError(e, 'No se pudo cargar la configuración'));
     }
   };
   useEffect(() => { cargar(); }, []);
@@ -161,8 +162,8 @@ function Pie({ vista, secciones, valor, guardar, extra }: {
     try {
       await guardar(cambios);
       setEstado({ tipo: 'ok', msg: ok });
-    } catch (e: any) {
-      setEstado({ tipo: 'error', msg: e?.response?.data?.error || 'No se pudo guardar' });
+    } catch (e) {
+      setEstado({ tipo: 'error', msg: mensajeDeError(e, 'No se pudo guardar') });
     } finally {
       setOcupado(false);
     }
@@ -176,8 +177,8 @@ function Pie({ vista, secciones, valor, guardar, extra }: {
       </button>
       {personalizada && (
         <button disabled={ocupado}
-          onClick={() => {
-            if (!confirm('¿Volver a la plantilla del rubro? Se pierden los cambios de esta sección.')) return;
+          onClick={async () => {
+            if (!(await confirmar({ titulo: '¿Volver a la plantilla del rubro?', texto: 'Se pierden los cambios de esta sección.', confirmarTexto: 'Volver a la plantilla', peligro: true }))) return;
             correr(Object.fromEntries(secciones.map((s) => [s, null])), 'Listo: volvió a la plantilla del rubro.');
           }}
           className="px-4 py-2 rounded-lg border border-gray-300 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50">
@@ -241,8 +242,8 @@ function Marca({ vista, onGuardado }: { vista: Vista; onGuardado: (v: Vista) => 
       onGuardado(data);
       setLogo(data.marca.logo_url);
       setEstado({ tipo: 'ok', msg: 'Guardado. Tu equipo lo ve la próxima vez que abra el CRM.' });
-    } catch (e: any) {
-      setEstado({ tipo: 'error', msg: e?.response?.data?.error || 'No se pudo guardar' });
+    } catch (e) {
+      setEstado({ tipo: 'error', msg: mensajeDeError(e, 'No se pudo guardar') });
     } finally {
       setOcupado(false);
     }
@@ -309,7 +310,7 @@ function Etapas({ vista, guardar }: { vista: Vista; guardar: Guardar }) {
               <input className={`${input} flex-1 min-w-[160px]`} value={e.label} maxLength={40} disabled={!ed} onChange={(ev) => set(i, { label: ev.target.value })} />
               <SelectorColor colores={vista.colores} valor={e.color} onChange={(c) => set(i, { color: c })} disabled={!ed} />
               <select className="px-2 py-1.5 border border-gray-300 rounded-lg text-sm" value={e.tipo} disabled={!ed || !!sistema}
-                onChange={(ev) => set(i, { tipo: ev.target.value as any })}>
+                onChange={(ev) => set(i, { tipo: ev.target.value as TipoEtapa })}>
                 {vista.tipos_etapa.map((t) => <option key={t} value={t}>{TIPO_ETAPA_LABEL[t] || t}</option>)}
               </select>
               <code className="text-xs text-gray-400 w-32 truncate" title="Clave interna">{e.key}</code>
@@ -322,8 +323,8 @@ function Etapas({ vista, guardar }: { vista: Vista; guardar: Guardar }) {
       </div>
       {ed && (
         <button type="button" className="mt-3 text-sm text-blue-600 hover:underline"
-          onClick={() => {
-            const label = prompt('Nombre de la etapa nueva');
+          onClick={async () => {
+            const label = await pedirTexto({ titulo: 'Etapa nueva', campo: { placeholder: 'Ej. "Visita agendada"' }, confirmarTexto: 'Agregar' });
             if (!label?.trim()) return;
             setEtapas((a) => {
               const nueva = { key: claveDe(label, a.map((x) => x.key)), label: label.trim(), color: 'gris', tipo: 'abierta' as const };
@@ -359,7 +360,7 @@ function Campos({ vista, guardar }: { vista: Vista; guardar: Guardar }) {
             <div className="flex flex-wrap items-center gap-2">
               <input className={`${input} flex-1 min-w-[160px]`} value={c.label} maxLength={60} disabled={!ed} onChange={(e) => set(i, { label: e.target.value })} />
               <select className="px-2 py-1.5 border border-gray-300 rounded-lg text-sm" value={c.tipo} disabled={!ed || !!c.columna}
-                onChange={(e) => set(i, { tipo: e.target.value as any, ...(e.target.value === 'select' && !c.opciones?.length ? { opciones: ['Opción 1'] } : {}) })}>
+                onChange={(e) => set(i, { tipo: e.target.value as TipoCampo, ...(e.target.value === 'select' && !c.opciones?.length ? { opciones: ['Opción 1'] } : {}) })}>
                 {vista.tipos_campo.map((t) => <option key={t} value={t}>{TIPO_CAMPO_LABEL[t] || t}</option>)}
               </select>
               <label className="flex items-center gap-1 text-sm text-gray-700">
@@ -387,8 +388,8 @@ function Campos({ vista, guardar }: { vista: Vista; guardar: Guardar }) {
       </div>
       {ed && (
         <button type="button" className="mt-3 text-sm text-blue-600 hover:underline"
-          onClick={() => {
-            const label = prompt('Nombre del campo nuevo (ej. "Zona", "Obra social")');
+          onClick={async () => {
+            const label = await pedirTexto({ titulo: 'Campo nuevo', campo: { placeholder: 'Ej. "Zona", "Obra social"' }, confirmarTexto: 'Agregar' });
             if (!label?.trim()) return;
             setCampos((a) => [...a, { key: claveDe(label, a.map((x) => x.key)), label: label.trim(), tipo: 'texto' }]);
           }}>
@@ -426,8 +427,8 @@ function Etiquetas({ vista, guardar }: { vista: Vista; guardar: Guardar }) {
       </div>
       {ed && (
         <button type="button" className="mt-3 text-sm text-blue-600 hover:underline"
-          onClick={() => {
-            const label = prompt('Nombre de la etiqueta nueva');
+          onClick={async () => {
+            const label = await pedirTexto({ titulo: 'Etiqueta nueva', campo: { placeholder: 'Ej. "VIP"' }, confirmarTexto: 'Agregar' });
             if (!label?.trim()) return;
             setTags((a) => [...a, { key: claveDe(label, a.map((x) => x.key)), label: label.trim(), color: 'gris', icono: '🏷️' }]);
           }}>
@@ -468,8 +469,8 @@ function Fuentes({ vista, guardar }: { vista: Vista; guardar: Guardar }) {
       </div>
       {ed && (
         <button type="button" className="mt-3 text-sm text-blue-600 hover:underline"
-          onClick={() => {
-            const label = prompt('Nombre de la fuente nueva (ej. "Google Ads")');
+          onClick={async () => {
+            const label = await pedirTexto({ titulo: 'Fuente nueva', campo: { placeholder: 'Ej. "Google Ads"' }, confirmarTexto: 'Agregar' });
             if (!label?.trim()) return;
             setFuentes((a) => [...a, { key: claveDe(label, a.map((x) => x.key)), label: label.trim(), color: 'gris', icono: '📣' }]);
           }}>

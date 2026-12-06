@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useEvento } from '../hooks/useEvento';
+import { avisar, confirmar } from '../ui/avisos';
 
 interface WASession {
   supervisorId: number;
@@ -97,6 +99,18 @@ export default function WhatsAppAdmin({ botApiUrl, title = 'WhatsApp Admin', mod
     } catch { setLoginErr(true); }
   };
 
+  // useEvento: load() y loadQR() se llaman entre sí
+  const loadQR = useEvento(async (id: number) => {
+    try {
+      // El QR es sensible, la ruta pide password igual que el resto —
+      // ver la nota en admin.js del bot.
+      const res = await fetch(`${botApiUrl}/api/sessions/${id}/qr`, { headers: hdrs() });
+      const data = await res.json();
+      if (data.status === 'qr_ready' && data.qr) setQrs(p => ({ ...p, [id]: data.qr }));
+      else if (data.status === 'connected') { setQrs(p => { const n = { ...p }; delete n[id]; return n; }); load(); }
+    } catch { /* silencioso */ }
+  });
+
   const load = useCallback(async () => {
     if (!authed) return;
     try {
@@ -110,7 +124,7 @@ export default function WhatsAppAdmin({ botApiUrl, title = 'WhatsApp Admin', mod
       }
     } catch { setError('No se pudo conectar al servidor del bot'); }
     finally { setLoading(false); }
-  }, [authed, botApiUrl, pw]);
+  }, [authed, botApiUrl, hdrs, loadQR]);
 
   const loadUsuarios = useCallback(async () => {
     try {
@@ -118,7 +132,7 @@ export default function WhatsAppAdmin({ botApiUrl, title = 'WhatsApp Admin', mod
       const data = await res.json();
       setUsuarios(data.usuarios || []);
     } catch { /* silencioso, no es crítico */ }
-  }, [botApiUrl, pw]);
+  }, [botApiUrl, hdrs]);
 
   const loadAdMapping = useCallback(async () => {
     try {
@@ -126,7 +140,7 @@ export default function WhatsAppAdmin({ botApiUrl, title = 'WhatsApp Admin', mod
       const data = await res.json();
       setAdMapping(data.mapeo || []);
     } catch { /* silencioso */ }
-  }, [botApiUrl, pw]);
+  }, [botApiUrl, hdrs]);
 
   useEffect(() => {
     if (!authed) return;
@@ -137,16 +151,6 @@ export default function WhatsAppAdmin({ botApiUrl, title = 'WhatsApp Admin', mod
     return () => clearInterval(i);
   }, [authed, load, loadUsuarios]);
 
-  const loadQR = async (id: number) => {
-    try {
-      // El QR es sensible, la ruta pide password igual que el resto —
-      // ver la nota en admin.js del bot.
-      const res = await fetch(`${botApiUrl}/api/sessions/${id}/qr`, { headers: hdrs() });
-      const data = await res.json();
-      if (data.status === 'qr_ready' && data.qr) setQrs(p => ({ ...p, [id]: data.qr }));
-      else if (data.status === 'connected') { setQrs(p => { const n = { ...p }; delete n[id]; return n; }); load(); }
-    } catch { /* silencioso */ }
-  };
 
   const pollForQR = (id: number) => {
     setPollingIds(p => new Set(p).add(id));
@@ -192,14 +196,14 @@ export default function WhatsAppAdmin({ botApiUrl, title = 'WhatsApp Admin', mod
   };
 
   const logoutSession = async (id: number) => {
-    if (!confirm('¿Cerrar sesión de WhatsApp? Vas a tener que escanear el QR de nuevo.')) return;
+    if (!(await confirmar({ titulo: '¿Cerrar la sesión de WhatsApp?', texto: 'Vas a tener que escanear el QR de nuevo.', confirmarTexto: 'Cerrar sesión', peligro: true }))) return;
     await fetch(`${botApiUrl}/api/sessions/${id}/logout`, { method: 'POST', headers: hdrs() });
     setQrs(p => { const n = { ...p }; delete n[id]; return n; });
     setTimeout(load, 1000);
   };
 
   const eliminarSesion = async (id: number, nombre: string) => {
-    if (!confirm(`¿Eliminar por completo el bot de ${nombre}? Esto borra la sesión de WhatsApp y los videos configurados.`)) return;
+    if (!(await confirmar({ titulo: `¿Eliminar el bot de ${nombre}?`, texto: 'Se borran la sesión de WhatsApp y los videos configurados. No se puede deshacer.', confirmarTexto: 'Eliminar', peligro: true }))) return;
     await fetch(`${botApiUrl}/api/sessions/${id}`, { method: 'DELETE', headers: hdrs() });
     setTimeout(load, 1000);
   };
@@ -216,9 +220,10 @@ export default function WhatsAppAdmin({ botApiUrl, title = 'WhatsApp Admin', mod
         body: formData,
       });
       const data = await res.json();
-      if (!data.ok) alert('❌ ' + (data.error || 'No se pudo subir el video'));
+      if (!data.ok) avisar(data.error || 'No se pudo subir el video', 'error');
+      else avisar('Video subido', 'ok');
     } catch {
-      alert('❌ Error de conexión subiendo el video');
+      avisar('Sin conexión con el bot: no se pudo subir el video. Probá de nuevo.', 'error');
     } finally {
       setUploadingVideo(p => ({ ...p, [key]: false }));
       setTimeout(load, 500);
@@ -226,20 +231,21 @@ export default function WhatsAppAdmin({ botApiUrl, title = 'WhatsApp Admin', mod
   };
 
   const agregarAdMapping = async () => {
-    if (!newSourceId.trim()) { alert('Falta el Source ID del anuncio'); return; }
-    if (!newModelo) { alert('Elegí el modelo del anuncio'); return; }
+    if (!newSourceId.trim()) { avisar('Falta el Source ID del anuncio', 'error'); return; }
+    if (!newModelo) { avisar('Elegí el modelo del anuncio', 'error'); return; }
     try {
       const res = await fetch(`${botApiUrl}/api/ad-mapping`, {
         method: 'POST', headers: hdrs(),
         body: JSON.stringify({ sourceId: newSourceId.trim(), modelo: newModelo, descripcion: newDescripcion.trim() })
       });
       const data = await res.json();
-      if (!data.ok) { alert('❌ ' + (data.error || 'No se pudo guardar')); return; }
+      if (!data.ok) { avisar(data.error || 'No se pudo guardar el anuncio', 'error'); return; }
+      avisar('Anuncio guardado', 'ok');
       setNewSourceId('');
       setNewDescripcion('');
       loadAdMapping();
     } catch {
-      alert('❌ Error de conexión');
+      avisar('Sin conexión con el bot. Probá de nuevo.', 'error');
     }
   };
 

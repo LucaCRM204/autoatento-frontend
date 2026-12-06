@@ -3,7 +3,7 @@ import { Users, ChevronDown, ChevronUp } from 'lucide-react';
 
 interface UserPresencePanelProps {
   onlineUsers: number[];
-  allUsers: any[];
+  allUsers: { id: number; name: string; role: string; email?: string }[];
   currentUserRole?: string;
 }
 

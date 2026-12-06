@@ -116,6 +116,9 @@ export const estados: Record<string, { label: string; color: string; tipo?: Tipo
   rechazado_supervisor: { label: 'Rechazado por Supervisor', color: 'bg-red-700', tipo: 'bloqueada' },
 };
 
+/** Etapa de tipo "ganada" del rubro (Vendido, Operación cerrada, Turno concretado...). */
+export const esGanada = (estado?: string | null): boolean => !!estado && estados[estado]?.tipo === 'ganada';
+
 export const fuentes: Record<string, { label: string; color: string; icon: string }> = {
   community: { label: 'Community', color: 'bg-green-600', icon: '💬' },
   Emanuel: { label: 'Emanuel', color: 'bg-violet-500', icon: '👤' },

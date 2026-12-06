@@ -10,6 +10,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Send, Bot, User, Phone, X, RefreshCw, CheckCheck, MessageCircle, PhoneCall, Paperclip } from 'lucide-react';
 import { api } from '../api';
+import { avisar, mensajeDeError } from '../ui/avisos';
 
 type Message = {
   id: number;
@@ -46,7 +47,7 @@ const AUTOR: Record<string, string> = {
   agente: '🤖 Agente IA',
 };
 
-const errorDe = (e: any, fallback: string) => e?.response?.data?.error || fallback;
+const errorDe = (e: unknown, fallback: string) => mensajeDeError(e, fallback);
 
 function hora(m: Message) {
   const d = m.timestamp ? new Date(Number(m.timestamp)) : new Date(m.created_at);
@@ -111,15 +112,15 @@ export default function WhatsAppPanel({ lead, onClose }: Props) {
       setNewMessage('');
       await loadChat();
     } catch (e) {
-      alert(errorDe(e, 'No se pudo enviar el mensaje'));
+      avisar(errorDe(e, 'No se pudo enviar el mensaje'), 'error');
     } finally {
       setSending(false);
     }
   };
 
   const sendImage = async (file: File) => {
-    if (file.size > 8 * 1024 * 1024) { alert('La imagen pesa más de 8 MB'); return; }
-    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { alert('Solo JPG, PNG o WEBP'); return; }
+    if (file.size > 8 * 1024 * 1024) { avisar('La imagen pesa más de 8 MB. Elegí una más liviana.', 'error'); return; }
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { avisar('Solo se pueden mandar imágenes JPG, PNG o WEBP.', 'error'); return; }
     setSending(true);
     try {
       const base64 = await new Promise<string>((resolve, reject) => {
@@ -136,7 +137,7 @@ export default function WhatsAppPanel({ lead, onClose }: Props) {
       setNewMessage('');
       await loadChat();
     } catch (e) {
-      alert(errorDe(e, 'No se pudo enviar la imagen'));
+      avisar(errorDe(e, 'No se pudo enviar la imagen'), 'error');
     } finally {
       setSending(false);
     }
@@ -153,7 +154,7 @@ export default function WhatsAppPanel({ lead, onClose }: Props) {
       await api.post(`/whatsapp/leads/${lead.id}/takeover`, { vendedor });
       await loadChat();
     } catch (e) {
-      alert(errorDe(e, 'No se pudo cambiar quién atiende la charla'));
+      avisar(errorDe(e, 'No se pudo cambiar quién atiende la charla'), 'error');
     }
   };
 

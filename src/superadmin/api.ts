@@ -94,6 +94,21 @@ export const SECRETOS: { key: string; nombre: string; ayuda: string }[] = [
   { key: 'agent_mcp_key', nombre: 'Key del MCP', ayuda: 'Para conectar agentes externos a /api/t/<slug>/mcp' },
 ];
 
+/** Config del tenant (JSON en la base de control). Puede traer claves extra del rubro. */
+export interface TenantConfig {
+  timezone?: string | null;
+  pais?: string | null;
+  prefijo_telefonico?: string | null;
+  moneda?: string | null;
+  marcas?: string[] | null;
+  marca_default?: string | null;
+  wa_bot_url?: string | null;
+  dist_excluidos?: number[] | string | null;
+  sheet_fuentes?: Record<string, string> | null;
+  ia_tope_usd?: number | string | null;
+  [clave: string]: unknown;
+}
+
 export interface Tenant {
   id: number;
   slug: string;
@@ -107,7 +122,7 @@ export interface Tenant {
   rubro?: string;
   modulos: Record<string, boolean>;
   branding: { nombre?: string; logo_url?: string; favicon_url?: string; color_primario?: string };
-  config: Record<string, any>;
+  config: TenantConfig;
   secretos: Record<string, boolean | string[]>;
   base: string;
   created_at: string;
@@ -121,7 +136,7 @@ export interface EventoAuditoria {
   actor_email: string | null;
   tenant_id: number | null;
   slug: string | null;
-  detalle: any;
+  detalle: unknown;
   ip: string | null;
   created_at: string;
 }

@@ -5,7 +5,7 @@
  */
 import type { TenantInfo } from './store';
 
-export function iniciales(nombre: string): string {
+function iniciales(nombre: string): string {
   const partes = nombre.trim().split(/\s+/).filter(Boolean);
   return ((partes[0]?.[0] || 'P') + (partes[1]?.[0] || '')).toUpperCase();
 }

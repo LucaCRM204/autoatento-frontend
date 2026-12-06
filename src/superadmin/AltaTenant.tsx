@@ -1,7 +1,8 @@
 /** Alta de tenant: schema nuevo (con owner) o base existente (con o sin migrar). */
 import { useState, type FormEvent } from 'react';
 import { sa, errorDe, MODULOS, problemaSlug, useConfigPanel } from './api';
-import { Button, Card, Field, Input, Select, Aviso, lista, toast } from './ui';
+import { Button, Card, Field, Input, Select, Aviso } from './ui';
+import { lista, toast } from './formato';
 import { ir } from './nav';
 import { mostrarLinkCopiable, AYUDA_INVITACION } from '../components/mostrarLink';
 
@@ -52,7 +53,7 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
     if (errorSlug) return setError(`Slug: ${errorSlug}`);
     if (!rubro) return setError('Elegí el rubro del cliente');
     const listaMarcas = lista(marcas).map((m) => m.toLowerCase());
-    const body: any = {
+    const body: Record<string, unknown> = {
       slug, nombre, plan, rubro,
       dominios: lista(dominios),
       branding: { nombre, color_primario: color, ...(logo ? { logo_url: logo } : {}) },

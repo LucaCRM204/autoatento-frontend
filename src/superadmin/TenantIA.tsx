@@ -5,9 +5,9 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { sa, errorDe, type Tenant } from './api';
-import { Button, Card, Field, Input, Select, Textarea, Aviso, Confirmar, fecha, toast } from './ui';
+import { Button, Card, Field, Input, Select, Textarea, Aviso, Confirmar } from './ui';
+import { fecha, toast, usd, plata } from './formato';
 import type { Paquete } from './IA';
-import { usd, plata } from './formato';
 
 interface EstadoIA {
   activa: boolean; mes: string; cupo: number; cupo_plan: number; cupo_origen: 'plan' | 'propio'; extra: number;

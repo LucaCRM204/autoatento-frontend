@@ -11,6 +11,7 @@
  * - Ajustes (owner/director): modo, SLA, horario, tope diario, instrucciones.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { mensajeDeError, pedirTexto } from '../ui/avisos';
 import { Bot, Check, X, RefreshCw, Clock, AlertTriangle, Send, Search, CheckCircle2, XCircle } from 'lucide-react';
 import { api } from '../api';
 
@@ -55,10 +56,10 @@ type Accion = {
   run_id: number | null;
   lead_id: number | null;
   tool: string;
-  args: Record<string, any>;
+  args: Record<string, string | number | boolean | null | undefined>;
   reason: string | null;
   status: 'pending' | 'executed' | 'approved' | 'rejected' | 'failed';
-  result: any;
+  result: { error?: string } | null;
   source: 'agent' | 'mcp';
   decidido_por: string | null;
   decision_note: string | null;
@@ -161,7 +162,7 @@ function hace(iso: string): string {
   return new Date(iso).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' });
 }
 
-const errorDe = (e: any, fallback: string) => e?.response?.data?.error || fallback;
+const errorDe = (e: unknown, fallback: string) => mensajeDeError(e, fallback);
 
 export default function AgentInbox({ currentUser, onAbrirLead }: Props) {
   const puedeConfigurar = ['owner', 'director'].includes(currentUser?.role ?? '');
@@ -191,7 +192,7 @@ export default function AgentInbox({ currentUser, onAbrirLead }: Props) {
       setHistorial(h.data.actions.filter((a: Accion) => a.status !== 'pending'));
       setCorridas(c.data.runs);
       setError(null);
-    } catch (e: any) {
+    } catch (e) {
       setError(errorDe(e, 'No se pudo cargar el agente. Revisá que el backend esté actualizado.'));
     } finally {
       setCargando(false);
@@ -213,7 +214,14 @@ export default function AgentInbox({ currentUser, onAbrirLead }: Props) {
   const decidir = async (a: Accion, accion: 'approve' | 'reject') => {
     let motivo: string | null = null;
     if (accion === 'reject') {
-      motivo = window.prompt('¿Por qué la rechazás? (opcional, ayuda a ajustar el agente)') ?? null;
+      motivo = await pedirTexto({
+        titulo: '¿Rechazar esta acción?',
+        texto: 'Contale por qué (opcional): ayuda a ajustar el agente.',
+        confirmarTexto: 'Rechazar',
+        peligro: true,
+        campo: { placeholder: 'Motivo', opcional: true },
+      });
+      if (motivo === null) return; // tocó Cancelar: no se rechaza
     }
     setTrabajando(a.id);
     try {
@@ -221,7 +229,7 @@ export default function AgentInbox({ currentUser, onAbrirLead }: Props) {
       setPendientes((xs) => xs.filter((x) => x.id !== a.id));
       setAviso(accion === 'approve' ? 'Acción aprobada y ejecutada' : 'Acción rechazada');
       cargar(true);
-    } catch (e: any) {
+    } catch (e) {
       setAviso(errorDe(e, 'No se pudo resolver la acción'));
       cargar(true);
     } finally {
@@ -314,12 +322,12 @@ export default function AgentInbox({ currentUser, onAbrirLead }: Props) {
 
       <div className="bg-white rounded-xl shadow-lg">
         <nav className="flex gap-1 overflow-x-auto border-b border-slate-200 px-4">
-          {[
+          {([
             { key: 'pendientes', label: 'Para aprobar', badge: pendientes.length },
             { key: 'historial', label: 'Historial' },
             { key: 'corridas', label: 'Análisis' },
             ...(puedeConfigurar ? [{ key: 'ajustes', label: 'Ajustes' }] : []),
-          ].map((t: any) => (
+          ] as { key: typeof tab; label: string; badge?: number }[]).map((t) => (
             <button
               key={t.key}
               onClick={() => setTab(t.key)}
@@ -328,7 +336,7 @@ export default function AgentInbox({ currentUser, onAbrirLead }: Props) {
               }`}
             >
               {t.label}
-              {t.badge > 0 && <span className="rounded-full bg-amber-500 px-2 py-0.5 text-xs text-white">{t.badge}</span>}
+              {!!t.badge && <span className="rounded-full bg-amber-500 px-2 py-0.5 text-xs text-white">{t.badge}</span>}
             </button>
           ))}
         </nav>
@@ -497,7 +505,7 @@ function Corridas({
       setLeadId('');
       setInstruccion('');
       onPedido();
-    } catch (e: any) {
+    } catch (e) {
       setErr(errorDe(e, 'No se pudo pedir la revisión'));
     } finally {
       setEnviando(false);
@@ -611,8 +619,8 @@ function Ajustes({ config, onGuardado }: { config: Config; onGuardado: (msg: str
         tools_con_aprobacion: f.tools_con_aprobacion.join(','),
       });
       onGuardado('Ajustes guardados');
-    } catch (e: any) {
-      const errores = e?.response?.data?.errors;
+    } catch (e) {
+      const errores = (e as { response?: { data?: { errors?: Record<string, unknown> } } })?.response?.data?.errors;
       setErr(errores ? `Revisá: ${Object.keys(errores).join(', ')}` : errorDe(e, 'No se pudieron guardar los ajustes'));
     } finally {
       setGuardando(false);
@@ -627,7 +635,7 @@ function Ajustes({ config, onGuardado }: { config: Config; onGuardado: (msg: str
         min={min}
         max={max}
         value={f[k] as number}
-        onChange={(e) => set(k, Number(e.target.value) as any)}
+        onChange={(e) => set(k, Number(e.target.value) as Config[typeof k])}
         className="mt-1 w-28 rounded-md border border-slate-300 px-2 py-1.5 text-sm"
       />
       <span className="mt-1 block text-xs text-slate-500">{ayuda}</span>

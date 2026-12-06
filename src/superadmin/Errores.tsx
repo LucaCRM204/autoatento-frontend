@@ -4,7 +4,8 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { sa, errorDe } from './api';
-import { Button, Card, Input, Select, Aviso, Confirmar, fecha, toast } from './ui';
+import { Button, Card, Input, Select, Aviso, Confirmar } from './ui';
+import { fecha, toast } from './formato';
 import { ir } from './nav';
 
 interface ErrorReg {

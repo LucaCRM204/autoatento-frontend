@@ -2,18 +2,16 @@
  * ============================================
  * PANEL DE DISTRIBUCION DE LEADS
  * ============================================
- * Va en: src/components/DistribucionLeads.tsx
- *
- * ─── LO UNICO QUE TENES QUE AJUSTAR ───────────────────────
- * 1. API_URL (abajo): la variable de entorno de tu proyecto.
- * 2. TOKEN_KEY (abajo): con que nombre guardas el JWT.
- * Todo lo demas anda tal cual.
+ * Porcentaje de leads que recibe cada vendedor (o equipo) y pausas. Lo
+ * respetan todos los canales de entrada (backend: services/asignacion.js).
+ * Si todavía no hay ningún equipo armado, ofrece activarlo con un botón.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 // URL del backend (VITE_API_URL, ya termina en /api) y headers con token + X-Tenant.
 // Antes armaba `${VITE_API_URL}/api/distribution` -> /api/api/distribution (404).
 import { apiUrl, authHeaders } from '../tenant/store';
+import { avisar, confirmar } from '../ui/avisos';
 
 // ─────────────────────────────────────────────────────────────
 
@@ -44,6 +42,20 @@ const COLORES = [
   '#0284c7', '#9333ea', '#c2410c', '#059669', '#e11d48', '#4338ca',
 ];
 
+async function pedir(ruta: string, opciones: RequestInit = {}) {
+  const r = await fetch(apiUrl(`/distribution${ruta}`), { ...opciones, headers: authHeaders({ 'Content-Type': 'application/json' }) });
+  if (r.status === 401 || r.status === 403) {
+    throw new Error('Tu sesión venció o no tenés permiso para este equipo.');
+  }
+  if (!r.ok) {
+    const cuerpo = await r.json().catch(() => ({}));
+    throw new Error(cuerpo.error || 'No se pudo completar la operación.');
+  }
+  return r.json();
+}
+
+const mensaje = (e: unknown) => (e instanceof Error ? e.message : 'No se pudo completar la operación.');
+
 export default function DistribucionLeads() {
   const [equipos, setEquipos] = useState<Equipo[]>([]);
   const [equipoId, setEquipoId] = useState<number | null>(null);
@@ -59,35 +71,38 @@ export default function DistribucionLeads() {
 
   const debounce = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
 
-  const headers = useMemo(() => authHeaders({ 'Content-Type': 'application/json' }), []);
-
-  async function pedir(ruta: string, opciones: RequestInit = {}) {
-    const r = await fetch(apiUrl(`/distribution${ruta}`), { ...opciones, headers });
-    if (r.status === 401 || r.status === 403) {
-      throw new Error('Tu sesión venció o no tenés permiso para este equipo.');
-    }
-    if (!r.ok) {
-      const cuerpo = await r.json().catch(() => ({}));
-      throw new Error(cuerpo.error || 'No se pudo completar la operación.');
-    }
-    return r.json();
-  }
+  const [activando, setActivando] = useState(false);
 
   // Lista de equipos para el selector
-  useEffect(() => {
-    (async () => {
-      try {
-        const data = await pedir('/gestionados');
-        const lista: Equipo[] = data.equipos ?? [];
-        setEquipos(lista);
-        if (lista.length) setEquipoId(lista[0].lider_id);
-      } catch (e: any) {
-        setError(e.message);
-      } finally {
-        setCargandoEquipos(false);
-      }
-    })();
+  const cargarEquipos = useCallback(async () => {
+    try {
+      const data = await pedir('/gestionados');
+      const lista: Equipo[] = data.equipos ?? [];
+      setEquipos(lista);
+      if (lista.length) setEquipoId((actual) => actual ?? lista[0].lider_id);
+      setError(null);
+    } catch (e) {
+      setError(mensaje(e));
+    } finally {
+      setCargandoEquipos(false);
+    }
   }, []);
+  useEffect(() => { cargarEquipos(); }, [cargarEquipos]);
+
+  /** Arma el reparto por porcentaje (todos los vendedores en partes iguales para empezar). */
+  async function activarReparto() {
+    setActivando(true);
+    try {
+      const data = await pedir('/activar', { method: 'POST', body: JSON.stringify({}) });
+      await cargarEquipos();
+      setEquipoId(data.lider_id);
+      avisar('Reparto activado: ajustá los porcentajes y las pausas cuando quieras.', 'ok');
+    } catch (e) {
+      avisar(mensaje(e), 'error');
+    } finally {
+      setActivando(false);
+    }
+  }
 
   const cargar = useCallback(async () => {
     if (!equipoId) return;
@@ -98,8 +113,8 @@ export default function DistribucionLeads() {
 
       setTipo(data.tipo ?? 'vendedores');
       setError(null);
-    } catch (e: any) {
-      setError(e.message);
+    } catch (e) {
+      setError(mensaje(e));
     } finally {
       setCargando(false);
     }
@@ -156,8 +171,8 @@ export default function DistribucionLeads() {
         });
         setVendedores(data.vendedores ?? []);
         setError(null);
-      } catch (e: any) {
-        setError(e.message);
+      } catch (e) {
+        setError(mensaje(e));
         cargar();
       } finally {
         setGuardando(null);
@@ -170,17 +185,23 @@ export default function DistribucionLeads() {
       const data = await pedir(ruta, opciones);
       setVendedores(data.vendedores ?? []);
       setError(null);
-    } catch (e: any) {
-      setError(e.message);
+    } catch (e) {
+      setError(mensaje(e));
       cargar();
     }
   }
 
-  const alternarPausa = (v: Vendedor) =>
-    accion(`/${equipoId}/${v.user_id}/pausa`, {
+  const alternarPausa = async (v: Vendedor) => {
+    if (!v.pausado && !(await confirmar({
+      titulo: `¿Pausar a ${v.name}?`,
+      texto: 'Deja de recibir leads nuevos de todos los canales hasta que lo reanudes. Los que ya tiene siguen siendo suyos.',
+      confirmarTexto: 'Pausar',
+    }))) return;
+    await accion(`/${equipoId}/${v.user_id}/pausa`, {
       method: 'PUT',
       body: JSON.stringify({ pausado: !v.pausado }),
     });
+  };
 
   const alternarFijo = (v: Vendedor) =>
     accion(`/${equipoId}/${v.user_id}`, {
@@ -194,11 +215,23 @@ export default function DistribucionLeads() {
 
   if (!equipos.length) {
     return (
-      <div className="p-6">
+      <div className="bg-white rounded-xl shadow-lg p-6 space-y-3">
+        <h1 className="text-xl font-semibold text-slate-900">Distribución de leads</h1>
         <p className="text-sm text-slate-600">
-          No hay equipos para administrar.
+          Todavía no armaste el reparto por porcentaje. Mientras tanto, cada lead que entra
+          (web, Meta, WhatsApp, Zapier) va al vendedor que hace más tiempo que no recibe uno.
         </p>
-        {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+        <p className="text-sm text-slate-600">
+          Activalo para elegir qué porcentaje recibe cada vendedor y pausar a quien esté de vacaciones.
+        </p>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <button
+          onClick={activarReparto}
+          disabled={activando}
+          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+        >
+          {activando ? 'Activando…' : 'Activar reparto por porcentaje'}
+        </button>
       </div>
     );
   }

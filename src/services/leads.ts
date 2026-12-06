@@ -1,18 +1,39 @@
 ﻿import { api } from "../api";
 
+/** Lead tal como lo devuelve la API (fila de la tabla leads + agregados). */
 export type Lead = {
   id: number;
-  nombre: string;
-  telefono: string;
-  modelo: string;
-  formaPago?: string;
+  nombre?: string;
+  telefono?: string;
+  modelo?: string | null;
+  marca?: string;
+  formaPago?: string | null;
   infoUsado?: string;
   entrega?: boolean;
   fecha?: string;
   estado?: string;
   vendedor?: number | null;
+  assigned_to?: number | null;
   notas?: string;
   fuente?: string;
+  etiqueta?: string | null;
+  campos?: unknown;
+  atender_humano?: number | boolean;
+  atender_motivo?: string | null;
+  atender_desde?: string | null;
+  historial?: Array<{ estado: string; timestamp: string; usuario: string }>;
+  created_by?: number | null;
+  created_at?: string | null;
+  last_status_change?: string | null;
+  notas_count?: number | string;
+  notas_sin_leer?: number | string;
+  recordatorios?: Array<{ id: number; fecha: string; hora: string; descripcion: string; completado: boolean }>;
+};
+
+/** Lo que se puede mandar al crear o editar un lead. */
+export type LeadCambios = Partial<Omit<Lead, 'id'>> & {
+  /** Alta sin vendedor (solo jefes): el lead queda en "sin asignar". */
+  sin_asignar?: boolean;
 };
 
 export const listLeads = async (): Promise<Lead[]> => {
@@ -21,12 +42,12 @@ export const listLeads = async (): Promise<Lead[]> => {
   return response.data.leads || response.data || [];
 };
 
-export const createLead = async (p: Partial<Lead>) => {
+export const createLead = async (p: LeadCambios): Promise<Lead> => {
   const response = await api.post("/leads", p);
   return response.data.lead || response.data;
 };
 
-export const updateLead = async (id: number, p: Partial<Lead>) => {
+export const updateLead = async (id: number, p: LeadCambios): Promise<Lead> => {
   const response = await api.put(`/leads/${id}`, p);
   return response.data.lead || response.data;
 };

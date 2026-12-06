@@ -1,5 +1,6 @@
 /** Componentes chicos del panel superadmin (Tailwind, pensados para celular primero). */
 import { useEffect, useState, type ReactNode, type ButtonHTMLAttributes, type InputHTMLAttributes, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { EVENTO_TOAST } from './formato';
 
 export function Button({ variante = 'primario', className = '', ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variante?: 'primario' | 'secundario' | 'peligro' | 'fantasma' }) {
   const estilos = {
@@ -59,11 +60,6 @@ export function Aviso({ tipo = 'info', children }: { tipo?: 'info' | 'error' | '
   return <div className={`rounded-lg border px-3 py-2 text-sm ${c}`}>{children}</div>;
 }
 
-/** Toast simple: toast('Guardado') desde cualquier lado. */
-const EVENTO_TOAST = 'pymeatenta:toast';
-export function toast(mensaje: string, tipo: 'ok' | 'error' = 'ok') {
-  window.dispatchEvent(new CustomEvent(EVENTO_TOAST, { detail: { mensaje, tipo } }));
-}
 export function Toasts() {
   const [lista, setLista] = useState<{ id: number; mensaje: string; tipo: string }[]>([]);
   useEffect(() => {
@@ -111,7 +107,4 @@ export function Confirmar({ abierto, titulo, texto, confirmarTexto = 'Confirmar'
   );
 }
 
-export const fecha = (s?: string | null) => (s ? new Date(s).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
-/** "a, b\nc" -> ['a','b','c'] */
-export const lista = (s: string) => s.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);

@@ -5,8 +5,9 @@
  * "olvidé mi contraseña".
  */
 import { useEffect, useState, type FormEvent } from 'react';
+import { mensajeDeError } from '../ui/avisos';
 import { api } from '../api';
-import { useTenant } from '../tenant/TenantContext';
+import { useTenant } from '../tenant/useTenant';
 import { BrandMark, PoweredBy } from '../tenant/branding';
 import { prefijoTenant } from '../tenant/rutas';
 
@@ -58,8 +59,8 @@ function ElegirPassword({ token }: { token: string }) {
     try {
       await api.post('/auth/restablecer', { token, password: pass });
       setListo(true);
-    } catch (err: any) {
-      setError(err?.response?.data?.error || 'No se pudo guardar la contraseña');
+    } catch (err) {
+      setError(mensajeDeError(err, 'No se pudo guardar la contraseña'));
     } finally {
       setEnviando(false);
     }
@@ -111,8 +112,8 @@ export function Olvide({ onVolver }: { onVolver?: () => void }) {
     try {
       const { data } = await api.post('/auth/olvide', { email });
       setMsg(data.mensaje || 'Si el email está registrado, te mandamos un link.');
-    } catch (err: any) {
-      setError(err?.response?.data?.error || 'No se pudo enviar el pedido');
+    } catch (err) {
+      setError(mensajeDeError(err, 'No se pudo enviar el pedido'));
     } finally {
       setEnviando(false);
     }

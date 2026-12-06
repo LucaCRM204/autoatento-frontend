@@ -1,7 +1,8 @@
 /** Detalle y edición de un tenant (pestañas). */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { sa, errorDe, MODULOS, SECRETOS, useConfigPanel, type Tenant, type EventoAuditoria } from './api';
-import { Button, Card, EstadoBadge, Field, Input, Select, Textarea, Aviso, Confirmar, fecha, lista, toast } from './ui';
+import { Button, Card, EstadoBadge, Field, Input, Select, Textarea, Aviso, Confirmar } from './ui';
+import { fecha, lista, toast } from './formato';
 import { ir } from './nav';
 import ListaAuditoria from './ListaAuditoria';
 import TenantIA from './TenantIA';
@@ -444,10 +445,11 @@ function ApiKeysWebhooks({ t, guardar }: Props) {
 }
 
 // ---------- base y migraciones ----------
+type ResultadoMigracion = { dry: boolean; ok?: boolean; error?: string; pendientes: string[]; aplicadas: string[]; modificadas?: string[] };
 function Base({ t, guardar }: Props) {
   const [url, setUrl] = useState('');
   const [confirmar, setConfirmar] = useState(false);
-  const [mig, setMig] = useState<any>(null);
+  const [mig, setMig] = useState<ResultadoMigracion | null>(null);
   const [corriendo, setCorriendo] = useState(false);
 
   const migrar = async (dry: boolean) => {
@@ -457,7 +459,7 @@ function Base({ t, guardar }: Props) {
       setMig({ ...r.data, dry });
       if (!dry) toast(r.data.aplicadas.length ? `Aplicadas: ${r.data.aplicadas.join(', ')}` : 'La base ya estaba al día');
     } catch (e) {
-      setMig({ ok: false, error: errorDe(e), dry });
+      setMig({ ok: false, error: errorDe(e), dry, pendientes: [], aplicadas: [] });
     } finally {
       setCorriendo(false);
     }
@@ -500,8 +502,23 @@ function Base({ t, guardar }: Props) {
 }
 
 // ---------- uso ----------
+type UsoMes = { mes: string; usuarios_activos: number | null; leads_ingresados: number | null };
+type UsoDetalle = {
+  error?: string;
+  actual?: UsoMes | null;
+  historial: UsoMes[];
+  ia?: {
+    mes: string; gastado_usd: number; tope_usd: number | null; porcentaje: number | null; bloqueado: boolean;
+    tokens_entrada: number; tokens_salida: number; llamadas: number;
+    detalle?: { origen: string; modelo: string; costo_usd: number }[];
+  } | null;
+  bot?: {
+    configurado: boolean; url?: string | null; alcanzable?: boolean; http?: number; error?: string;
+    sesiones?: { user_id: number; supervisor_name?: string | null; phone?: string | null; status: string; bot_enabled?: boolean; updated_at?: string | null }[];
+  } | null;
+};
 function UsoTenant({ t }: { t: Tenant }) {
-  const [d, setD] = useState<any>(null);
+  const [d, setD] = useState<UsoDetalle | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
     sa.get(`/tenants/${t.id}/uso`, { params: { meses: 12 } }).then((r) => setD(r.data)).catch((e) => setError(errorDe(e)));
@@ -524,7 +541,7 @@ function UsoTenant({ t }: { t: Tenant }) {
             <div className="text-3xl font-bold">US$ {Number(d.ia.gastado_usd).toFixed(2)}</div>
             <div className="text-slate-600">{d.ia.tope_usd ? `Tope US$ ${d.ia.tope_usd} (${d.ia.porcentaje}%)` : 'Sin tope'}{d.ia.bloqueado ? ' · PAUSADA' : ''}</div>
             <div className="text-slate-500 text-xs">{Number(d.ia.tokens_entrada + d.ia.tokens_salida).toLocaleString('es-AR')} tokens · {d.ia.llamadas} llamadas</div>
-            {d.ia.detalle?.map((x: any) => <div key={`${x.origen}-${x.modelo}`} className="text-xs text-slate-500">{x.origen} · {x.modelo}: US$ {Number(x.costo_usd).toFixed(3)}</div>)}
+            {d.ia.detalle?.map((x) => <div key={`${x.origen}-${x.modelo}`} className="text-xs text-slate-500">{x.origen} · {x.modelo}: US$ {Number(x.costo_usd).toFixed(3)}</div>)}
           </div>
         )}
       </Card>
@@ -537,7 +554,7 @@ function UsoTenant({ t }: { t: Tenant }) {
             </div>
             {bot.sesiones?.length ? (
               <ul className="divide-y divide-slate-100">
-                {bot.sesiones.map((s: any) => (
+                {bot.sesiones.map((s) => (
                   <li key={s.user_id} className="py-2 flex flex-wrap justify-between gap-2">
                     <span>{s.supervisor_name || `#${s.user_id}`} · {s.phone || 'sin número'}</span>
                     <span className="text-xs text-slate-500">{s.status}{s.bot_enabled ? ' · bot prendido' : ''} · {fecha(s.updated_at)}</span>
@@ -551,7 +568,7 @@ function UsoTenant({ t }: { t: Tenant }) {
       <Card titulo="Historial" className="lg:col-span-3">
         <table className="w-full text-sm">
           <thead><tr className="text-left text-slate-500 border-b"><th className="py-2">Mes</th><th className="text-right">Usuarios</th><th className="text-right">Leads</th></tr></thead>
-          <tbody>{d.historial.map((h: any) => (
+          <tbody>{d.historial.map((h) => (
             <tr key={h.mes} className="border-b last:border-0"><td className="py-2">{h.mes}</td><td className="text-right font-semibold">{h.usuarios_activos}</td><td className="text-right">{h.leads_ingresados}</td></tr>
           ))}</tbody>
         </table>

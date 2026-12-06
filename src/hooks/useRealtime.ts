@@ -11,11 +11,16 @@ export interface RealtimeNotification {
   read: boolean;
   severity?: 'info' | 'warning' | 'error' | 'success';
   leadId?: number;
+  /** Si viene, la notificación es solo para ese usuario. */
+  targetUserId?: number;
 }
 
+/** Lead tal como lo manda el servidor (fila de la tabla leads). Los cambios los emite solo el servidor. */
+export type LeadSocket = Record<string, unknown> & { id: number };
+
 interface UseRealtimeOptions {
-  onLeadCreated?: (lead: any) => void;
-  onLeadUpdated?: (lead: any) => void;
+  onLeadCreated?: (lead: LeadSocket) => void;
+  onLeadUpdated?: (lead: LeadSocket) => void;
   onLeadDeleted?: (leadId: number) => void;
   onNotification?: (notification: RealtimeNotification) => void;
   /** Token de la sesión: el socket se (re)conecta cuando cambia. Si no se pasa, usa el de localStorage. */
@@ -45,19 +50,10 @@ export function useRealtime(options: UseRealtimeOptions = {}) {
       transports: ['websocket', 'polling'],
     });
 
-    newSocket.on('connect', () => {
-      console.log('🔌 Socket conectado');
-      setIsConnected(true);
-    });
-
-    newSocket.on('disconnect', () => {
-      console.log('🔌 Socket desconectado');
-      setIsConnected(false);
-    });
-
-    newSocket.on('connect_error', (err: any) => {
-      console.error('🔌 Socket error:', err.message);
-    });
+    // Sin logs en la consola: el estado de la conexión se ve en el indicador "en vivo"
+    newSocket.on('connect', () => setIsConnected(true));
+    newSocket.on('disconnect', () => setIsConnected(false));
+    newSocket.on('connect_error', () => setIsConnected(false));
 
     // El panel de PymeAtenta suspendió o dio de baja la cuenta
     newSocket.on('tenant:estado', (data: { estado: string; mensaje?: string }) => {
@@ -68,20 +64,9 @@ export function useRealtime(options: UseRealtimeOptions = {}) {
       setOnlineUsers(userIds);
     });
 
-    newSocket.on('lead:created', (lead: any) => {
-      console.log('📥 Lead creado:', lead);
-      optionsRef.current.onLeadCreated?.(lead);
-    });
-
-    newSocket.on('lead:updated', (lead: any) => {
-      console.log('📝 Lead actualizado:', lead);
-      optionsRef.current.onLeadUpdated?.(lead);
-    });
-
-    newSocket.on('lead:deleted', (leadId: number) => {
-      console.log('🗑️ Lead eliminado:', leadId);
-      optionsRef.current.onLeadDeleted?.(leadId);
-    });
+    newSocket.on('lead:created', (lead: LeadSocket) => optionsRef.current.onLeadCreated?.(lead));
+    newSocket.on('lead:updated', (lead: LeadSocket) => optionsRef.current.onLeadUpdated?.(lead));
+    newSocket.on('lead:deleted', (leadId: number) => optionsRef.current.onLeadDeleted?.(leadId));
 
     newSocket.on('notification', (notification: RealtimeNotification) => {
       setNotifications(prev => [notification, ...prev]);
@@ -94,18 +79,6 @@ export function useRealtime(options: UseRealtimeOptions = {}) {
       newSocket.disconnect();
     };
   }, [token, slug]);
-
-  const emitLeadCreated = useCallback((lead: any) => {
-    socket?.emit('lead:created', lead);
-  }, [socket]);
-
-  const emitLeadUpdated = useCallback((lead: any) => {
-    socket?.emit('lead:updated', lead);
-  }, [socket]);
-
-  const emitLeadDeleted = useCallback((leadId: number) => {
-    socket?.emit('lead:deleted', leadId);
-  }, [socket]);
 
   const markNotificationRead = useCallback((id: string) => {
     setNotifications(prev =>
@@ -122,9 +95,6 @@ export function useRealtime(options: UseRealtimeOptions = {}) {
     isConnected,
     onlineUsers,
     notifications,
-    emitLeadCreated,
-    emitLeadUpdated,
-    emitLeadDeleted,
     markNotificationRead,
     clearNotifications,
   };

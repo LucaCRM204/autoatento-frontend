@@ -15,31 +15,16 @@
  * "Entrar como owner" (panel superadmin): llega como #imp=<token>&u=<usuario>
  * en la URL; se guarda en sessionStorage y CRM.tsx inicia sesión con eso.
  */
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import axios from 'axios';
 import {
   API_BASE, DEFAULT_COLOR, EVENTO_SUSPENDIDO, setTenant,
-  type Modulo, type TenantInfo,
+  type TenantInfo,
 } from './store';
 import { BrandMark, PoweredBy } from './branding';
 import { aplicarCrm } from './crm';
 import { slugDePath, ULTIMO_TENANT } from './rutas';
-
-interface TenantContextValue {
-  tenant: TenantInfo;
-  /** ¿Está prendido el módulo? */
-  modulo: (m: Modulo) => boolean;
-  /** Nombre visible (branding), con fallback a PymeAtenta. */
-  nombreMarca: string;
-}
-
-const Ctx = createContext<TenantContextValue | null>(null);
-
-export function useTenant(): TenantContextValue {
-  const v = useContext(Ctx);
-  if (!v) throw new Error('useTenant fuera de TenantProvider');
-  return v;
-}
+import { Ctx, type TenantContextValue } from './useTenant';
 
 const ES_LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
 
