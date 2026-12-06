@@ -30,6 +30,7 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
   const [ownerEmail, setOwnerEmail] = useState('');
   const [ownerNombre, setOwnerNombre] = useState('');
   const [ownerPass, setOwnerPass] = useState('');
+  const [invitarOwner, setInvitarOwner] = useState(true);
   const [dbUrl, setDbUrl] = useState('');
   const [migrar, setMigrar] = useState(true);
   const [enviando, setEnviando] = useState(false);
@@ -61,18 +62,23 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
         ...(waBotUrl ? { wa_bot_url: waBotUrl } : {}),
       },
     };
+    const owner = invitarOwner
+      ? { email: ownerEmail, name: ownerNombre || 'Owner', invitar: true }
+      : { email: ownerEmail, password: ownerPass, name: ownerNombre || 'Owner' };
     if (modo === 'nuevo') {
-      body.owner = { email: ownerEmail, password: ownerPass, name: ownerNombre || 'Owner' };
+      body.owner = owner;
     } else {
       body.db_url = dbUrl;
       body.migrar = migrar;
-      if (ownerEmail) body.owner = { email: ownerEmail, password: ownerPass, name: ownerNombre || 'Owner' };
+      if (ownerEmail) body.owner = owner;
     }
     setEnviando(true);
     try {
       const r = await sa.post('/tenants', body);
       const mig = r.data.migraciones?.omitidas ? 'migraciones pendientes' : `${r.data.migraciones?.aplicadas?.length || 0} migraciones aplicadas`;
-      toast(`Tenant "${r.data.slug}" creado · ${mig}`);
+      const inv = r.data.invitacion;
+      const txtInv = !inv ? '' : inv.enviada ? ` · invitación enviada a ${ownerEmail}` : ' · la invitación NO se pudo mandar: reenviala desde Acciones';
+      toast(`Tenant "${r.data.slug}" creado · ${mig}${txtInv}`);
       onCreado(r.data.id);
     } catch (err) {
       setError(errorDe(err));
@@ -167,8 +173,12 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Email"><Input type="email" value={ownerEmail} required={modo === 'nuevo'} onChange={(e) => setOwnerEmail(e.target.value)} /></Field>
           <Field label="Nombre"><Input value={ownerNombre} onChange={(e) => setOwnerNombre(e.target.value)} /></Field>
-          <Field label="Contraseña" ayuda="Mínimo 8 caracteres"><Input type="password" value={ownerPass} minLength={8} required={modo === 'nuevo' || !!ownerEmail} onChange={(e) => setOwnerPass(e.target.value)} autoComplete="new-password" /></Field>
+          {!invitarOwner && <Field label="Contraseña" ayuda="Mínimo 8 caracteres"><Input type="password" value={ownerPass} minLength={8} required={modo === 'nuevo' || !!ownerEmail} onChange={(e) => setOwnerPass(e.target.value)} autoComplete="new-password" /></Field>}
         </div>
+        <label className="mt-3 flex items-start gap-2 text-sm text-slate-700">
+          <input type="checkbox" className="mt-0.5" checked={invitarOwner} onChange={(e) => setInvitarOwner(e.target.checked)} />
+          <span>Invitar al dueño por email<span className="block text-xs text-slate-500">Le llega un link para elegir su contraseña (vence en 72 h). Destildalo para ponerle una contraseña vos.</span></span>
+        </label>
       </Card>
 
       <Card titulo="Módulos">

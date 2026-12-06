@@ -4,7 +4,8 @@
  *   - Subdominio (demo-norte.pymeatenta.com.ar) o
  *     dominio propio del cliente (crm.cliente.com.ar) -> GET /api/public/tenant?host=<hostname>
  *     (el backend resuelve <slug>.<BASE_DOMAIN> solo, sin cargarlo en "dominios")
- *   - localhost / 127.0.0.1 (desarrollo)          -> ?tenant=<slug> en la URL o VITE_DEV_TENANT
+ *   - Host compartido (pymeatenta-app.vercel.app) -> /t/<slug> en el path (ver rutas.ts)
+ *   - localhost / 127.0.0.1 (desarrollo)          -> /t/<slug>, ?tenant=<slug> en la URL o VITE_DEV_TENANT
  *     (<slug>.localhost también funciona: se resuelve por host)
  *
  * Aplica el branding (título, favicon, color primario como variable CSS),
@@ -22,6 +23,7 @@ import {
 } from './store';
 import { BrandMark, PoweredBy } from './branding';
 import { aplicarCrm } from './crm';
+import { slugDePath, ULTIMO_TENANT } from './rutas';
 
 interface TenantContextValue {
   tenant: TenantInfo;
@@ -85,7 +87,7 @@ function aplicarBranding(t: TenantInfo) {
 type Estado =
   | { tipo: 'cargando' }
   | { tipo: 'ok'; tenant: TenantInfo }
-  | { tipo: 'sin-tenant'; detalle: string }
+  | { tipo: 'sin-tenant'; detalle: string; pedirCodigo?: boolean }
   | { tipo: 'error'; detalle: string }
   | { tipo: 'suspendido'; tenant?: TenantInfo; mensaje?: string };
 
@@ -95,7 +97,10 @@ export function TenantProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     capturarImpersonacion();
     const params: Record<string, string> = {};
-    if (ES_LOCAL) {
+    const desdePath = slugDePath();
+    if (desdePath) {
+      params.slug = desdePath;
+    } else if (ES_LOCAL) {
       const s = slugDev();
       if (!s) {
         setEstado({ tipo: 'sin-tenant', detalle: 'Estás en localhost: definí VITE_DEV_TENANT en el .env o abrí la app con ?tenant=<slug>.' });
@@ -119,11 +124,24 @@ export function TenantProvider({ children }: { children: ReactNode }) {
           localStorage.removeItem('user');
         }
         localStorage.setItem('aa_tenant', t.slug);
+        localStorage.setItem(ULTIMO_TENANT, t.slug);
         setEstado(t.estado === 'suspendido' ? { tipo: 'suspendido', tenant: t } : { tipo: 'ok', tenant: t });
       })
       .catch((e) => {
         if (e.response?.status === 404) {
-          setEstado({ tipo: 'sin-tenant', detalle: `El dominio ${ES_LOCAL ? `(tenant "${params.slug}")` : window.location.hostname} no está configurado.` });
+          // Host compartido sin /t/<slug>: volver al último tenant usado o pedir el código
+          const ultimo = localStorage.getItem(ULTIMO_TENANT);
+          if (!params.slug && ultimo) {
+            window.location.replace(`/t/${encodeURIComponent(ultimo)}${window.location.search}`);
+            return;
+          }
+          setEstado({
+            tipo: 'sin-tenant',
+            pedirCodigo: !params.slug || !!desdePath,
+            detalle: params.slug
+              ? `No encontramos la cuenta "${params.slug}".`
+              : 'Ingresá el código de tu empresa para entrar a tu CRM.',
+          });
         } else {
           setEstado({ tipo: 'error', detalle: 'No pudimos conectar con el servidor. Probá de nuevo en unos minutos.' });
         }
@@ -151,7 +169,13 @@ export function TenantProvider({ children }: { children: ReactNode }) {
   }, [estado]);
 
   if (estado.tipo === 'cargando') return <Pantalla><div className="h-10 w-10 rounded-full border-4 border-slate-200 border-t-slate-500 animate-spin mx-auto" /></Pantalla>;
-  if (estado.tipo === 'sin-tenant') return <Pantalla titulo="Cuenta no encontrada" texto={estado.detalle} />;
+  if (estado.tipo === 'sin-tenant') {
+    return (
+      <Pantalla titulo={estado.pedirCodigo ? 'Entrar a tu CRM' : 'Cuenta no encontrada'} texto={estado.detalle}>
+        {estado.pedirCodigo && <PedirCodigo />}
+      </Pantalla>
+    );
+  }
   if (estado.tipo === 'error') return <Pantalla titulo="Sin conexión" texto={estado.detalle} reintentar />;
   if (estado.tipo === 'suspendido') {
     return (
@@ -192,6 +216,22 @@ function BannerSoporte() {
   );
 }
 
+/** Código de empresa (slug) -> /t/<slug> */
+function PedirCodigo() {
+  const [codigo, setCodigo] = useState('');
+  const ir = () => {
+    const s = codigo.trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
+    if (s) window.location.href = `/t/${s}`;
+  };
+  return (
+    <form className="mt-4 mb-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); ir(); }}>
+      <input value={codigo} onChange={(e) => setCodigo(e.target.value)} placeholder="ej. inmobiliaria-centro" autoFocus
+        className="flex-1 px-3 py-2 border border-borde rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-acento" />
+      <button type="submit" className="px-4 py-2 rounded-lg bg-acento hover:bg-acento-hover text-white text-sm font-medium">Entrar</button>
+    </form>
+  );
+}
+
 function Pantalla({ titulo, texto, tenant, reintentar, children }: {
   titulo?: string; texto?: string; tenant?: TenantInfo; reintentar?: boolean; children?: ReactNode;
 }) {
@@ -199,9 +239,9 @@ function Pantalla({ titulo, texto, tenant, reintentar, children }: {
     <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl shadow-xl p-8 w-full max-w-md text-center">
         {tenant && <div className="flex justify-center mb-4"><BrandMark tenant={tenant} size={48} /></div>}
-        {children}
         {titulo && <h1 className="text-xl font-bold text-slate-800 mb-2">{titulo}</h1>}
         {texto && <p className="text-slate-600 text-sm">{texto}</p>}
+        {children}
         {reintentar && (
           <button onClick={() => window.location.reload()} className="mt-6 px-4 py-2 rounded-lg bg-slate-800 text-white text-sm">
             Reintentar

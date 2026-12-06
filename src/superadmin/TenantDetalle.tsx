@@ -101,11 +101,8 @@ function Resumen({ t, recargar }: { t: Tenant; recargar: () => void }) {
       const r = await sa.post(`/tenants/${t.id}/impersonar`, { motivo: motivo || undefined });
       const local = ['localhost', '127.0.0.1'].includes(window.location.hostname);
       // El subdominio primero: siempre apunta a este front (un dominio propio puede seguir en el front viejo, ej. el Día D)
-      const remoto = r.data.url ? `${r.data.url}/` : r.data.dominios?.length ? `https://${r.data.dominios[0]}/` : null;
-      if (!local && !remoto) {
-        toast('El tenant no tiene dominios propios y el backend no tiene BASE_DOMAIN', 'error');
-        return;
-      }
+      // Sin subdominio ni dominio propio: el front compartido con el tenant en el path (/t/<slug>)
+      const remoto = r.data.url ? `${r.data.url}/` : r.data.dominios?.length ? `https://${r.data.dominios[0]}/` : `${window.location.origin}/t/${r.data.slug}/`;
       const destino = local ? `${window.location.origin}/?tenant=${r.data.slug}` : remoto;
       const u = btoa(unescape(encodeURIComponent(JSON.stringify(r.data.user))));
       window.open(`${destino}#imp=${encodeURIComponent(r.data.token)}&u=${encodeURIComponent(u)}`, '_blank', 'noopener');
@@ -122,7 +119,8 @@ function Resumen({ t, recargar }: { t: Tenant; recargar: () => void }) {
       <div className="lg:col-span-2 space-y-5">
         <Card titulo="Datos">
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
-            <Dato l="URL del CRM">{t.url ? <a href={t.url} target="_blank" rel="noopener noreferrer" className="text-blue-700 hover:underline">{t.url}</a> : <span className="text-amber-700">sin BASE_DOMAIN</span>}</Dato>
+            <Dato l="URL del CRM">{(() => { const u = t.url || `${window.location.origin}/t/${t.slug}`; return <a href={u} target="_blank" rel="noopener noreferrer" className="text-blue-700 hover:underline">{u}</a>; })()}</Dato>
+            <Dato l="Rubro">{t.rubro || 'concesionaria'}</Dato>
             <Dato l="Dominios propios">{t.dominios.length ? t.dominios.join(', ') : <span className={t.url ? 'text-slate-500' : 'text-amber-700'}>ninguno</span>}</Dato>
             <Dato l="Zona horaria">{t.config.timezone || '—'}</Dato>
             <Dato l="Marcas">{(t.config.marcas || []).join(', ') || '—'}{t.config.marca_default ? ` (default ${t.config.marca_default})` : ''}</Dato>
@@ -143,7 +141,8 @@ function Resumen({ t, recargar }: { t: Tenant; recargar: () => void }) {
             ? <Button variante="secundario" onClick={() => setDialogo('suspender')} disabled={trabajando}>Suspender</Button>
             : <Button variante="secundario" onClick={() => setDialogo('reactivar')} disabled={trabajando}>Reactivar</Button>}
           {t.estado !== 'baja' && <Button variante="peligro" onClick={() => setDialogo('baja')} disabled={trabajando}>Dar de baja</Button>}
-          <p className="text-xs text-slate-500 mt-2">Suspender corta las sesiones en vivo y el CRM muestra "Cuenta suspendida". La baja hace que el dominio responda "cuenta no encontrada"; se puede reactivar. Nada borra datos.</p>
+          <Invitar t={t} />
+          <p className="text-xs text-slate-500 mt-2">Suspender (por ejemplo, por falta de pago) corta las sesiones en vivo y el CRM muestra "Cuenta suspendida". La baja hace que el dominio responda "cuenta no encontrada"; se puede reactivar. Nada borra datos.</p>
         </div>
       </Card>
 
@@ -166,6 +165,44 @@ const Dato = ({ l, children }: { l: string; children: ReactNode }) => (
 );
 
 // ---------- general ----------
+/** Invitar un usuario (ej. el dueño del cliente): recibe un email para elegir su contraseña. */
+function Invitar({ t }: { t: Tenant }) {
+  const [abierto, setAbierto] = useState(false);
+  const [email, setEmail] = useState('');
+  const [nombre, setNombre] = useState('');
+  const [rol, setRol] = useState('owner');
+  const [enviando, setEnviando] = useState(false);
+  if (!abierto) return <Button variante="secundario" onClick={() => setAbierto(true)} disabled={t.estado !== 'activo'}>Invitar usuario</Button>;
+  const enviar = async () => {
+    setEnviando(true);
+    try {
+      const r = await sa.post(`/tenants/${t.id}/invitar`, { email, name: nombre, role: rol });
+      toast(r.data.enviada ? `Invitación enviada a ${email}` : `Usuario listo, pero el email no salió (${r.data.via})`, r.data.enviada ? undefined : 'error');
+      setAbierto(false);
+      setEmail('');
+      setNombre('');
+    } catch (e) {
+      toast(errorDe(e), 'error');
+    } finally {
+      setEnviando(false);
+    }
+  };
+  return (
+    <div className="rounded-lg border border-slate-200 p-3 space-y-2">
+      <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="email@cliente.com" type="email" />
+      <Input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Nombre" />
+      <Select value={rol} onChange={(e) => setRol(e.target.value)}>
+        <option value="owner">Dueño</option><option value="director">Admin</option><option value="gerente">Gerente</option>
+        <option value="supervisor">Supervisor</option><option value="vendedor">Vendedor</option>
+      </Select>
+      <div className="flex gap-2">
+        <Button onClick={enviar} disabled={enviando || !email}>{enviando ? 'Enviando…' : 'Invitar'}</Button>
+        <Button variante="secundario" onClick={() => setAbierto(false)}>Cancelar</Button>
+      </div>
+    </div>
+  );
+}
+
 function General({ t, guardar }: Props) {
   const cfg = useConfigPanel();
   const [nombre, setNombre] = useState(t.nombre);
@@ -264,6 +301,7 @@ function Config({ t, guardar }: Props) {
     agent_provider: c.agent_provider || '', agent_model: c.agent_model || '',
     dist_excluidos: Array.isArray(c.dist_excluidos) ? c.dist_excluidos.join(', ') : (c.dist_excluidos || ''),
     sheet_fuentes: c.sheet_fuentes ? JSON.stringify(c.sheet_fuentes, null, 2) : '',
+    ia_tope_usd: c.ia_tope_usd !== undefined && c.ia_tope_usd !== null ? String(c.ia_tope_usd) : '',
   });
   const [error, setError] = useState('');
   const set = (k: string, v: string) => setF({ ...f, [k]: v });
@@ -285,6 +323,7 @@ function Config({ t, guardar }: Props) {
         wa_bot_url: vacio(f.wa_bot_url), agent_provider: vacio(f.agent_provider), agent_model: vacio(f.agent_model),
         dist_excluidos: lista(f.dist_excluidos).length ? lista(f.dist_excluidos).map(Number) : null,
         sheet_fuentes: sheet,
+        ia_tope_usd: f.ia_tope_usd.trim() ? Number(f.ia_tope_usd) : null,
       },
     });
   };
@@ -308,6 +347,9 @@ function Config({ t, guardar }: Props) {
           <Select value={f.agent_provider} onChange={(e) => set('agent_provider', e.target.value)}><option value="">Automático</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option></Select>
         </Field>
         <Field label="Modelo del agente" ayuda="Vacío = default"><Input value={f.agent_model} onChange={(e) => set('agent_model', e.target.value)} /></Field>
+        <Field label="Tope de IA por mes (USD)" ayuda="Bot + agente. Al llegar, la IA se pausa hasta el mes siguiente. Vacío = IA_TOPE_USD_DEFAULT; 0 = sin tope">
+          <Input type="number" min="0" step="1" value={f.ia_tope_usd} onChange={(e) => set('ia_tope_usd', e.target.value)} />
+        </Field>
         <Field label="Usuarios excluidos del reparto" ayuda="Ids separados por coma"><Input value={f.dist_excluidos} onChange={(e) => set('dist_excluidos', e.target.value)} /></Field>
         <Field label="Fuentes de Google Sheets (JSON)" ayuda={'{ "sheet-proveedor": "Fuente" }'}><Textarea rows={3} value={f.sheet_fuentes} onChange={(e) => set('sheet_fuentes', e.target.value)} /></Field>
       </div>
@@ -472,6 +514,16 @@ function UsoTenant({ t }: { t: Tenant }) {
           <div><div className="text-xs text-slate-500">Usuarios activos</div><div className="text-3xl font-bold">{d.actual?.usuarios_activos ?? '—'}</div></div>
           <div><div className="text-xs text-slate-500">Leads</div><div className="text-3xl font-bold">{d.actual?.leads_ingresados ?? '—'}</div></div>
         </div>
+      </Card>
+      <Card titulo={`IA este mes${d.ia ? ` (${d.ia.mes})` : ''}`}>
+        {!d.ia ? <p className="text-sm text-slate-500">—</p> : (
+          <div className="space-y-2 text-sm">
+            <div className="text-3xl font-bold">US$ {Number(d.ia.gastado_usd).toFixed(2)}</div>
+            <div className="text-slate-600">{d.ia.tope_usd ? `Tope US$ ${d.ia.tope_usd} (${d.ia.porcentaje}%)` : 'Sin tope'}{d.ia.bloqueado ? ' · PAUSADA' : ''}</div>
+            <div className="text-slate-500 text-xs">{Number(d.ia.tokens_entrada + d.ia.tokens_salida).toLocaleString('es-AR')} tokens · {d.ia.llamadas} llamadas</div>
+            {d.ia.detalle?.map((x: any) => <div key={`${x.origen}-${x.modelo}`} className="text-xs text-slate-500">{x.origen} · {x.modelo}: US$ {Number(x.costo_usd).toFixed(3)}</div>)}
+          </div>
+        )}
       </Card>
       <Card titulo="Bot de WhatsApp" className="lg:col-span-2">
         {!bot ? <p className="text-sm text-slate-500">—</p> : (

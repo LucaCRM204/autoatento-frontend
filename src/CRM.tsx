@@ -34,6 +34,8 @@ import { useTenant } from "./tenant/TenantContext";
 import { BrandMark, PoweredBy } from "./tenant/branding";
 import WhatsAppAdmin, { MODELOS_FIAT } from "./components/WhatsAppAdmin";
 import Configuracion from "./components/Configuracion";
+import WhatsAppEstado from "./components/WhatsAppEstado";
+import { prefijoTenant } from "./tenant/rutas";
 import { CamposNuevoLead, leerCamposNuevoLead, limpiarCamposNuevoLead, EtiquetaSelector, CamposFicha, ResumenLead } from "./components/CamposLead";
 import { roles, estados, fuentes, v as voc, etiquetas as etiquetasCrm, etiqueta as etiquetaCrm, camposExtra, campoColumna, completarPlantilla, valorCampo, crm as crmCfg, parseCampos, type Campo } from "./tenant/crm";
 import {
@@ -88,15 +90,12 @@ function getDescendantUserIds(
 ) {
   const out: number[] = [];
   const stack = [...(childrenIndex.get(rootId) || [])];
-  console.log(`=== getDescendantUserIds para ID ${rootId} ===`);
-  console.log('Hijos directos:', childrenIndex.get(rootId));
   while (stack.length) {
     const id = stack.pop()!;
     out.push(id);
     const kids = childrenIndex.get(id) || [];
     for (const k of kids) stack.push(k);
   }
- console.log('Descendientes totales:', out);
   return out;
 }
 
@@ -707,20 +706,6 @@ const plantillasWhatsApp: Record<string, { nombre: string; emoji: string; planti
     if (["owner", "director", "dueño"].includes(user.role))
       return users.map((u: any) => u.id);
     const ids = [user.id, ...getDescendantUserIds(user.id, childrenIndex)];
-    console.log('=== getAccessibleUserIds ===');
-  console.log('Usuario:', user.name, 'ID:', user.id, 'Role:', user.role);
-  console.log('IDs visibles:', ids);
-  console.log('Leads filtrados:', leads.filter(l => l.vendedor && ids.includes(l.vendedor)).length);
-  console.log('Primeros 5 leads:', leads.slice(0, 5).map(l => ({ id: l.id, nombre: l.nombre, vendedor: l.vendedor })));
-console.log('Leads de Molina (ID 38):', leads.filter(l => l.vendedor === 38).length);
-console.log('=== getAccessibleUserIds ===');
-console.log('Usuario:', user.name, 'ID:', user.id, 'Role:', user.role);
-console.log('IDs visibles:', ids);
-console.log('Total leads en sistema:', leads.length);
-console.log('Primeros 3 leads completos:', leads.slice(0, 3));
-console.log('Leads con vendedor === 38:', leads.filter(l => l.vendedor === 38).length);
-console.log('Leads con vendedor tipo:', leads.slice(0, 3).map(l => ({ id: l.id, vendedor: l.vendedor, tipo: typeof l.vendedor })));
-console.log('Leads filtrados:', leads.filter(l => l.vendedor && ids.includes(l.vendedor)).length);
     return ids;
   };
   
@@ -2530,8 +2515,8 @@ const handleReasignacionMasiva = async () => {
       return;
     }
     
-    if (!editingUser && !password) {
-      alert("La contraseña es obligatoria para usuarios nuevos");
+    if (password && password.length < 8) {
+      alert("La contraseña tiene que tener al menos 8 caracteres");
       return;
     }
 
@@ -2554,17 +2539,23 @@ const handleReasignacionMasiva = async () => {
         const updated = await apiUpdateUser(editingUser.id, updateData);
         setUsers((prev) => prev.map((u: any) => (u.id === editingUser.id ? updated : u)));
       } else {
+        // Sin contraseña: el backend le manda una invitación por email para que la elija
         const createData = {
           name,
           email,
-          password: password.trim(),
+          ...(password.trim() ? { password: password.trim() } : {}),
           role: modalRole,
           reportsTo: finalReportsTo,
           active: active ? 1 : 0,
         };
         
-        const created = await apiCreateUser(createData as any);
+        const created: any = await apiCreateUser(createData as any);
         setUsers((prev) => [...prev, created]);
+        if (created?.invitacion) {
+          alert(created.invitacion.enviada
+            ? `Le mandamos a ${email} un email para que elija su contraseña.`
+            : 'El usuario quedó creado pero no se pudo mandar el email de invitación. Probá "Reenviar invitación" más tarde.');
+        }
       }
       setShowUserModal(false);
     } catch (e: any) {
@@ -2736,6 +2727,13 @@ const getProgresoMes = (vendedor_id: number) => {
             >
               Iniciar Sesión
             </button>
+            <button
+              type="button"
+              onClick={() => { window.location.href = `${prefijoTenant()}/restablecer`; }}
+              className="w-full text-sm text-gray-600 hover:text-gray-900"
+            >
+              ¿Olvidaste tu contraseña?
+            </button>
           </div>
           <div className="text-center mt-8"><PoweredBy /></div>
         </div>
@@ -2774,6 +2772,11 @@ const getProgresoMes = (vendedor_id: number) => {
             <div className={`w-2 h-2 rounded-full ${isConnected ? 'bg-green-400 animate-pulse' : 'bg-red-400'}`} />
             {isConnected ? '🟢 En vivo' : '🔴 Desconectado'}
           </div>
+          {(modulo("whatsapp_bot") || modulo("chat_whatsapp")) && (
+            <WhatsAppEstado
+              onAbrir={modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(currentUser?.role)) ? () => setActiveSection("whatsapp_admin") : undefined}
+            />
+          )}
         </div>
         <nav className="space-y-2">
   {(() => {
@@ -8374,20 +8377,33 @@ const getProgresoMes = (vendedor_id: number) => {
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Contraseña {editingUser ? "(dejar vacío para mantener actual)" : "*"}
+                    Contraseña {editingUser ? "(dejar vacío para mantener actual)" : "(opcional)"}
                   </label>
                   <input
                     type="password"
                     id="u-pass"
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                     placeholder={
-                      editingUser ? "Nueva contraseña (opcional)" : "Contraseña obligatoria"
+                      editingUser ? "Nueva contraseña (opcional)" : "Vacía = le mandamos una invitación"
                     }
                   />
                   {!editingUser && (
                     <p className="text-xs text-gray-500 mt-1">
-                      La contraseña es obligatoria para usuarios nuevos
+                      Si la dejás vacía, le llega un email para que elija su contraseña (mínimo 8 caracteres).
                     </p>
+                  )}
+                  {editingUser && (
+                    <button type="button" className="text-xs text-blue-600 hover:underline mt-1"
+                      onClick={async () => {
+                        try {
+                          const { data } = await api.post(`/users/${editingUser.id}/invitar`);
+                          alert(data.enviada ? `Le mandamos a ${editingUser.email} un link para elegir su contraseña.` : 'No se pudo mandar el email.');
+                        } catch (e: any) {
+                          alert(e?.response?.data?.error || 'No se pudo mandar el email');
+                        }
+                      }}>
+                      Mandarle un link para elegir contraseña
+                    </button>
                   )}
                 </div>
                 <div>

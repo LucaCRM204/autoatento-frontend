@@ -23,6 +23,8 @@ interface Vista {
   crm: CrmConfig;
   marca: { nombre: string; logo_url: string | null };
   puede_editar: boolean;
+  /** Consumo de IA del mes (solo dueño/admin). */
+  ia?: { mes: string; gastado_usd: number; tope_usd: number | null; porcentaje: number | null; bloqueado: boolean; llamadas: number; tokens_entrada: number; tokens_salida: number } | null;
 }
 
 const SECCIONES: { key: Seccion; label: string }[] = [
@@ -109,6 +111,8 @@ export default function Configuracion({ onMarcaCambiada }: { onMarcaCambiada?: (
           {!vista.puede_editar && ' Solo el dueño o un admin pueden hacer cambios.'}
         </p>
       </div>
+
+      {vista.ia && <ConsumoIa ia={vista.ia} />}
 
       <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-2">
         {SECCIONES.map((s) => {
@@ -583,6 +587,30 @@ function Textos({ vista, guardar }: { vista: Vista; guardar: Guardar }) {
           roles: Object.fromEntries(Object.entries(rls).filter(([, x]) => x?.trim())),
         })}
         guardar={guardar} />
+    </div>
+  );
+}
+
+function ConsumoIa({ ia }: { ia: NonNullable<Vista['ia']> }) {
+  const tokens = ia.tokens_entrada + ia.tokens_salida;
+  const fmt = (n: number) => n.toLocaleString('es-AR');
+  return (
+    <div className={`rounded-xl border p-4 ${ia.bloqueado ? 'border-red-200 bg-red-50' : 'border-gray-200 bg-white'}`}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-sm font-semibold text-gray-800">Consumo de IA de {ia.mes}</h3>
+        <span className="text-xs text-gray-500">Bot de WhatsApp + Agente IA · costo estimado</span>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-6 text-sm">
+        <div><div className="text-gray-500 text-xs">Gastado</div><div className="font-semibold text-gray-900">US$ {ia.gastado_usd.toFixed(2)}{ia.tope_usd ? ` de ${ia.tope_usd}` : ''}</div></div>
+        <div><div className="text-gray-500 text-xs">Tokens</div><div className="font-semibold text-gray-900">{fmt(tokens)}</div></div>
+        <div><div className="text-gray-500 text-xs">Respuestas</div><div className="font-semibold text-gray-900">{fmt(ia.llamadas)}</div></div>
+      </div>
+      {ia.tope_usd && (
+        <div className="mt-3 h-2 rounded-full bg-gray-100 overflow-hidden">
+          <div className={`h-full ${ia.bloqueado ? 'bg-red-500' : (ia.porcentaje || 0) > 80 ? 'bg-amber-500' : 'bg-green-500'}`} style={{ width: `${ia.porcentaje || 0}%` }} />
+        </div>
+      )}
+      {ia.bloqueado && <p className="mt-2 text-sm text-red-700">Llegaste al tope del mes: la IA queda pausada hasta el mes que viene. Para ampliarlo, hablá con PymeAtenta.</p>}
     </div>
   );
 }
