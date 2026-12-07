@@ -43,9 +43,17 @@ test.describe.serial('cobranzas', () => {
     await expect(page.getByText(/Setup entregado el/)).toBeVisible();
 
     await page.goto(`${URL_CRM()}/superadmin/cobranzas`);
-    await expect(page.getByRole('heading', { name: 'Cobranzas' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Cobranzas', exact: true })).toBeVisible();
     await expect(page.getByText('Monotributo: ingresos de 12 meses')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Ajuste por IPC' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Simulacro de cobranzas automáticas' })).toBeVisible();
+
+    // Estado del sistema: semáforo por área (sin secretos)
+    await page.goto(`${URL_CRM()}/superadmin/sistema`);
+    await expect(page.getByRole('heading', { name: 'Estado del sistema' })).toBeVisible();
+    for (const area of ['Mercado Pago', 'Cobranzas automáticas', 'Factura electrónica (ARCA)', 'Mails', 'Backups', 'Errores', 'WhatsApp de cada cuenta']) {
+      await expect(page.getByRole('heading', { name: area })).toBeVisible();
+    }
   });
 
   test('cliente: Mi cuenta → Facturación, transferencia con monto único y comprobante; el panel lo confirma', async ({ page }) => {
@@ -99,6 +107,15 @@ test.describe.serial('cobranzas', () => {
     await irA(page, 'Mi cuenta');
     await expect(page.getByText('Historial de cobros y facturas')).toBeVisible();
     await expect(page.getByText('Datos de facturación')).toBeVisible();
+    expect(await desbordes(page)).toEqual([]);
+  });
+
+  test('en un celular de 390 px: Estado del sistema entra sin desbordes', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await entrarPanel(page);
+    await page.goto(`${URL_CRM()}/superadmin/sistema`);
+    await expect(page.getByRole('heading', { name: 'Estado del sistema' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Mercado Pago' })).toBeVisible();
     expect(await desbordes(page)).toEqual([]);
   });
 });
