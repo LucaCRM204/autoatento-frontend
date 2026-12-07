@@ -16,10 +16,11 @@ import IA from './IA';
 import Cobranzas from './Cobranzas';
 import Avisos from './Avisos';
 import Errores from './Errores';
+import Sistema from './Sistema';
 import { useAvisosNuevos } from './avisosNuevos';
 
 // ---------- mini router (pushState) ----------
-type Ruta = { vista: 'tenants' } | { vista: 'nuevo' } | { vista: 'tenant'; id: number; tab?: string } | { vista: 'uso' } | { vista: 'auditoria' } | { vista: 'ia' } | { vista: 'cobranzas' } | { vista: 'avisos' } | { vista: 'errores' };
+type Ruta = { vista: 'tenants' } | { vista: 'nuevo' } | { vista: 'tenant'; id: number; tab?: string } | { vista: 'uso' } | { vista: 'auditoria' } | { vista: 'ia' } | { vista: 'cobranzas' } | { vista: 'avisos' } | { vista: 'errores' } | { vista: 'sistema' };
 
 function leerRuta(): Ruta {
   const p = window.location.pathname.replace(/^\/superadmin\/?/, '').split('/').filter(Boolean);
@@ -31,6 +32,7 @@ function leerRuta(): Ruta {
   if (p[0] === 'cobranzas') return { vista: 'cobranzas' };
   if (p[0] === 'avisos') return { vista: 'avisos' };
   if (p[0] === 'errores') return { vista: 'errores' };
+  if (p[0] === 'sistema') return { vista: 'sistema' };
   return { vista: 'tenants' };
 }
 
@@ -76,6 +78,7 @@ function Panel({ ruta, yo, salir }: { ruta: Ruta; yo: { email: string } | null; 
     { path: '/avisos', label: 'Avisos', activo: ruta.vista === 'avisos', badge: nuevos },
     { path: '/uso', label: 'Uso y facturación', activo: ruta.vista === 'uso' },
     { path: '/errores', label: 'Errores', activo: ruta.vista === 'errores' },
+    { path: '/sistema', label: 'Estado del sistema', activo: ruta.vista === 'sistema' },
     { path: '/auditoria', label: 'Auditoría', activo: ruta.vista === 'auditoria' },
   ];
 
@@ -114,6 +117,7 @@ function Panel({ ruta, yo, salir }: { ruta: Ruta; yo: { email: string } | null; 
         {ruta.vista === 'cobranzas' && <Cobranzas />}
         {ruta.vista === 'avisos' && <Avisos />}
         {ruta.vista === 'errores' && <Errores />}
+        {ruta.vista === 'sistema' && <Sistema />}
       </main>
       <Toasts />
     </div>

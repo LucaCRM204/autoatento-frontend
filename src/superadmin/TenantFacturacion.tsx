@@ -8,6 +8,7 @@ import { sa, errorDe, type Tenant } from './api';
 import { Button, Card, Field, Input, Select, Aviso, Confirmar } from './ui';
 import { toast } from './formato';
 import { pesos, dmy, ESTADO_COBRANZA, descargar } from './cobranzasUtil';
+import { mostrarLinkCopiable } from '../components/mostrarLink';
 
 type Precio = { valor: number | null; origen: string };
 type Cobro = {
@@ -16,7 +17,7 @@ type Cobro = {
   items: { concepto: string; cantidad: number; unitario: number; importe: number }[]; pagado_at: string | null; pagado_monto: number | null; medio_pago: string | null; confirmado_por: string | null; mp_init_point: string | null; anulado_por: string | null;
 };
 type Datos = {
-  datos: null | { razon_social: string | null; doc_tipo: string | null; doc_numero: string | null; condicion_iva: string | null; email_facturacion: string | null; domicilio: string | null; telefono_whatsapp: string | null; fecha_alta: string | null; no_facturar: boolean; mora_pausada: boolean; mora_pausada_por: string | null; cobranza_estado: string; dias_atraso: number; mp_preapproval_estado: string | null; medio_caido: boolean; saldo_recargos: number; setup_entrega_monto: number | null; setup_entregado_at: string | null; setup_entregado_por: string | null };
+  datos: null | { tipo_cuenta: 'cliente' | 'demo' | 'interno' | 'prueba'; razon_social: string | null; doc_tipo: string | null; doc_numero: string | null; condicion_iva: string | null; email_facturacion: string | null; domicilio: string | null; telefono_whatsapp: string | null; fecha_alta: string | null; no_facturar: boolean; mora_pausada: boolean; mora_pausada_por: string | null; cobranza_estado: string; dias_atraso: number; mp_preapproval_estado: string | null; medio_caido: boolean; saldo_recargos: number; setup_entrega_monto: number | null; setup_entregado_at: string | null; setup_entregado_por: string | null };
   precios: { plan: { nombre: string }; abono: Precio; usuario_extra: Precio; bloque: Precio; setup: Precio };
   precios_historial: { id: number; desde_periodo: string; efectivos: Record<string, number | null> | null; motivo: string | null; por: string; created_at: string }[];
   precios_por_mes: { periodo: string; estado: string; abono: number | null; usuario_extra: number | null; bloque: number | null }[];
@@ -27,6 +28,7 @@ type Datos = {
   facturas: { id: number; cobro_id: number; tipo: string; punto_venta: number; numero: number | null; estado: string; error: string | null; homologacion: boolean; cae: string | null }[];
   banderas: Record<string, boolean>;
 };
+const TIPO_CUENTA: Record<string, string> = { cliente: 'cliente', demo: 'demo de ventas', interno: 'interna', prueba: 'de prueba' };
 const ESTADO_COBRO: Record<string, string> = { pendiente: 'text-amber-700', vencido: 'text-red-700', pagado: 'text-emerald-700', anulado: 'text-slate-400' };
 const nro = (f: { punto_venta: number; numero: number | null }) => `${String(f.punto_venta).padStart(5, '0')}-${String(f.numero ?? 0).padStart(8, '0')}`;
 
@@ -42,6 +44,7 @@ export default function TenantFacturacion({ t }: { t: Tenant }) {
     <div className="space-y-4">
       <div className="flex flex-wrap gap-3 text-sm">
         <span className="rounded-full border border-slate-200 bg-white px-3 py-1">Estado: <b>{ESTADO_COBRANZA[f?.cobranza_estado || 'al_dia']}</b>{f?.dias_atraso ? ` · ${f.dias_atraso} días` : ''}</span>
+        {f?.tipo_cuenta && f.tipo_cuenta !== 'cliente' && <span className="rounded-full border border-slate-300 bg-slate-100 px-3 py-1 text-slate-700">Cuenta {TIPO_CUENTA[f.tipo_cuenta]}</span>}
         {f?.no_facturar && <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-amber-800">No facturar</span>}
         <span className="rounded-full border border-slate-200 bg-white px-3 py-1">Débito: {f?.mp_preapproval_estado || 'no adherido'}{f?.medio_caido ? ' (caído)' : ''}</span>
         {d.conversaciones.capacidad !== null && <span className="rounded-full border border-slate-200 bg-white px-3 py-1">Conversaciones {d.conversaciones.mes}: {d.conversaciones.usadas} de {d.conversaciones.capacidad}{d.conversaciones.bloques ? ` (${d.conversaciones.bloques} bloques)` : ''}</span>}
@@ -62,8 +65,40 @@ export default function TenantFacturacion({ t }: { t: Tenant }) {
           </Button>
         </Card>
       </div>
+      {d.banderas.mercadopago && f && (f.tipo_cuenta || 'cliente') === 'cliente' && <DebitoAutomatico t={t} f={f} onListo={cargar} />}
       <ListaCobros d={d} onCambio={cargar} />
     </div>
+  );
+}
+
+/** Link para que el cliente adhiera la tarjeta (débito automático del abono). Se le pasa en la llamada del alta. */
+function DebitoAutomatico({ t, f, onListo }: { t: Tenant; f: NonNullable<Datos['datos']>; onListo: () => void }) {
+  const [ocupado, setOcupado] = useState(false);
+  const activo = f.mp_preapproval_estado === 'authorized' && !f.medio_caido;
+  const generar = async () => {
+    setOcupado(true);
+    try {
+      const r = await sa.post(`/tenants/${t.id}/debito/link`);
+      mostrarLinkCopiable({
+        titulo: 'Link de débito automático',
+        mensaje: `Pasáselo al cliente: adhiere su tarjeta una sola vez y el abono (${pesos(r.data.monto)} el próximo mes) se cobra solo. Hasta que lo adhiera, cada mes le llega el link de pago.`,
+        link: r.data.link,
+      });
+      onListo();
+    } catch (e) {
+      toast(errorDe(e), 'error');
+    } finally {
+      setOcupado(false);
+    }
+  };
+  return (
+    <Card titulo="Débito automático">
+      <p className="text-sm text-slate-600">
+        {activo ? 'Adherido: el abono se cobra solo cada mes.' : f.medio_caido ? 'La tarjeta fue rechazada y Mercado Pago dio de baja el débito: generá un link nuevo para otra tarjeta.' : f.mp_preapproval_estado === 'pending' ? 'Link generado, todavía no adhirió la tarjeta.' : 'Todavía no adhirió la tarjeta.'}
+      </p>
+      {!f.email_facturacion && <p className="mt-2 text-sm text-amber-700">Falta el email de facturación (Mercado Pago lo pide).</p>}
+      <Button variante="secundario" className="mt-3" disabled={ocupado || !f.email_facturacion} onClick={generar}>{ocupado ? 'Generando…' : activo ? 'Link para cambiar la tarjeta' : 'Link de débito automático'}</Button>
+    </Card>
   );
 }
 
@@ -71,7 +106,9 @@ function DatosCliente({ t, f, onGuardado }: { t: Tenant; f: Datos['datos']; onGu
   const [v, setV] = useState({
     razon_social: f?.razon_social || '', doc_tipo: f?.doc_tipo || 'CUIT', doc_numero: f?.doc_numero || '', condicion_iva: f?.condicion_iva || 'monotributo',
     email_facturacion: f?.email_facturacion || '', domicilio: f?.domicilio || '', telefono_whatsapp: f?.telefono_whatsapp || '', fecha_alta: f?.fecha_alta || '', no_facturar: !!f?.no_facturar,
+    tipo_cuenta: f?.tipo_cuenta || 'cliente',
   });
+  const esCliente = v.tipo_cuenta === 'cliente';
   const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV({ ...v, [k]: e.target.value });
   const guardar = async () => {
     try { await sa.put(`/tenants/${t.id}/facturacion`, { ...v, fecha_alta: v.fecha_alta || null }); toast('Datos de facturación guardados'); onGuardado(); } catch (e) { toast(errorDe(e), 'error'); }
@@ -90,7 +127,14 @@ function DatosCliente({ t, f, onGuardado }: { t: Tenant; f: Datos['datos']; onGu
         <Field label="WhatsApp para avisos"><Input inputMode="tel" value={v.telefono_whatsapp} onChange={set('telefono_whatsapp')} /></Field>
         <Field label="Fecha de alta (día de cobro)" ayuda="Desde esta fecha se genera el abono cada mes"><Input type="date" value={v.fecha_alta} onChange={set('fecha_alta')} /></Field>
       </div>
-      <label className="mt-2 flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={v.no_facturar} onChange={(e) => setV({ ...v, no_facturar: e.target.checked })} /> No facturar (demo, cuenta interna)</label>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <Field label="Tipo de cuenta" ayuda={esCliente ? 'Se factura y cuenta en las métricas' : 'No se factura ni cuenta en cobranzas, mora, métricas ni monotributo'}>
+          <Select value={v.tipo_cuenta} onChange={(e) => setV({ ...v, tipo_cuenta: e.target.value as typeof v.tipo_cuenta, no_facturar: e.target.value !== 'cliente' ? true : v.no_facturar })}>
+            <option value="cliente">Cliente</option><option value="demo">Demo de ventas</option><option value="interno">Interna (PymeAtenta)</option><option value="prueba">Prueba</option>
+          </Select>
+        </Field>
+        {esCliente && <label className="flex items-center gap-2 self-end pb-2 text-sm text-slate-700"><input type="checkbox" checked={v.no_facturar} onChange={(e) => setV({ ...v, no_facturar: e.target.checked })} /> No facturar por ahora</label>}
+      </div>
       <Button className="mt-3" onClick={guardar}>Guardar</Button>
     </Card>
   );

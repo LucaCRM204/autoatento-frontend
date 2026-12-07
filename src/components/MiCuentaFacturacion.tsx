@@ -51,10 +51,10 @@ export default function MiCuentaFacturacion() {
     cargar();
     const p = new URLSearchParams(window.location.search);
     if (p.get('pago') === 'ok') {
-      setMsg({ tipo: 'ok', texto: 'Recibimos tu pago. En unos minutos se acredita y te llega la factura.' });
+      setMsg({ tipo: 'ok', texto: 'Recibimos tu pago. En unos minutos se acredita y lo vas a ver acá.' });
       // Al volver del checkout se busca el pago en Mercado Pago, sin esperar el aviso
       api.post('/facturacion/verificar').then((r) => {
-        if (r.data.pagados?.length) setMsg({ tipo: 'ok', texto: '¡Listo! Tu pago ya está acreditado. Te llega la factura por email.' });
+        if (r.data.pagados?.length) setMsg({ tipo: 'ok', texto: '¡Listo! Tu pago ya está acreditado.' });
         cargar();
       }).catch(() => {});
     }

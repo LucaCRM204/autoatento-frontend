@@ -145,7 +145,54 @@ export default function Cobranzas() {
           <Button variante="secundario" className="mt-3" onClick={async () => { try { const r = await sa.post('/cobranzas/correr'); toast(`Listo: ${r.data.abonos.length} cobro(s) nuevo(s)`); cargar(); } catch (e) { toast(errorDe(e), 'error'); } }}>Correr cobros y mora ahora</Button>
         </Card>
       </div>
+
+      <Simulacro />
     </div>
+  );
+}
+
+type Simul = {
+  desde: string; hasta: string;
+  generaria: { tenant_id: number; nombre: string; razon_social: string | null; email: string | null; periodo: string; fecha: string; vence: string; total: number; medio: string; atrasado: boolean; items: { concepto: string; importe: number }[] }[];
+  recargos: { cobro_id: number; nombre: string; descripcion: string; fecha: string; recargo: number }[];
+  excluidos: { tenant_id: number; nombre: string; motivo: string }[];
+  resumen: { cobros: number; total: number; recargos: number; total_recargos: number };
+};
+
+/** Simulacro: qué harían las cobranzas automáticas, sin crear cobros ni avisar a nadie. */
+function Simulacro() {
+  const [s, setS] = useState<Simul | null>(null);
+  const [dias, setDias] = useState('31');
+  const [cargando, setCargando] = useState(false);
+  const correr = async () => {
+    setCargando(true);
+    try { setS((await sa.get('/cobranzas/simulacro', { params: { dias } })).data); } catch (e) { toast(errorDe(e), 'error'); } finally { setCargando(false); }
+  };
+  return (
+    <Card titulo="Simulacro de cobranzas automáticas">
+      <p className="text-sm text-slate-600">Muestra qué cobros generaría y qué recargos aplicaría, sin crear nada, sin cobrar y sin avisar a nadie. Demos, cuentas internas y pruebas no entran.</p>
+      <div className="mt-3 flex flex-wrap items-end gap-2">
+        <div className="w-32"><Field label="Próximos días"><Select value={dias} onChange={(e) => setDias(e.target.value)}><option value="7">7</option><option value="31">31</option><option value="62">62</option><option value="92">92</option></Select></Field></div>
+        <Button disabled={cargando} onClick={correr}>{cargando ? 'Simulando…' : 'Simular'}</Button>
+      </div>
+      {s && (
+        <div className="mt-4 space-y-3 text-sm">
+          <p className="font-medium text-slate-800">Del {dmy(s.desde)} al {dmy(s.hasta)}: {s.resumen.cobros} cobro(s) por {pesos(s.resumen.total)}{s.resumen.recargos ? ` y ${s.resumen.recargos} recargo(s) por ${pesos(s.resumen.total_recargos)}` : ''}.</p>
+          {s.generaria.length > 0 && (
+            <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+              {s.generaria.map((c) => (
+                <li key={`${c.tenant_id}-${c.periodo}`} className="flex flex-wrap justify-between gap-2 p-2">
+                  <span><b>{c.nombre}</b>{c.razon_social ? ` (${c.razon_social})` : ''} · abono {c.periodo} · {c.medio}{c.atrasado ? ' · atrasado: se generaría hoy' : ''}<span className="block text-xs text-slate-500">{c.items.map((i) => `${i.concepto}: ${pesos(i.importe)}`).join(' · ')}{c.email ? ` · aviso a ${c.email}` : ' · sin email de facturación'}</span></span>
+                  <span className="text-right"><b>{pesos(c.total)}</b><span className="block text-xs text-slate-500">el {dmy(c.fecha)}, vence {dmy(c.vence)}</span></span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {s.recargos.length > 0 && <ul className="space-y-1 text-xs text-slate-600">{s.recargos.map((r) => <li key={r.cobro_id}>Recargo de {pesos(r.recargo)} a {r.nombre} por el cobro #{r.cobro_id} ({r.descripcion}) el {dmy(r.fecha)}</li>)}</ul>}
+          {s.excluidos.length > 0 && <p className="text-xs text-slate-500">Fuera del simulacro: {s.excluidos.map((x) => `${x.nombre} (${x.motivo})`).join(' · ')}</p>}
+        </div>
+      )}
+    </Card>
   );
 }
 
