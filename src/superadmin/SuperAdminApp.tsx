@@ -13,12 +13,13 @@ import ListaAuditoria from './ListaAuditoria';
 import AltaTenant from './AltaTenant';
 import TenantDetalle from './TenantDetalle';
 import IA from './IA';
+import Cobranzas from './Cobranzas';
 import Avisos from './Avisos';
 import Errores from './Errores';
 import { useAvisosNuevos } from './avisosNuevos';
 
 // ---------- mini router (pushState) ----------
-type Ruta = { vista: 'tenants' } | { vista: 'nuevo' } | { vista: 'tenant'; id: number; tab?: string } | { vista: 'uso' } | { vista: 'auditoria' } | { vista: 'ia' } | { vista: 'avisos' } | { vista: 'errores' };
+type Ruta = { vista: 'tenants' } | { vista: 'nuevo' } | { vista: 'tenant'; id: number; tab?: string } | { vista: 'uso' } | { vista: 'auditoria' } | { vista: 'ia' } | { vista: 'cobranzas' } | { vista: 'avisos' } | { vista: 'errores' };
 
 function leerRuta(): Ruta {
   const p = window.location.pathname.replace(/^\/superadmin\/?/, '').split('/').filter(Boolean);
@@ -27,6 +28,7 @@ function leerRuta(): Ruta {
   if (p[0] === 'uso') return { vista: 'uso' };
   if (p[0] === 'auditoria') return { vista: 'auditoria' };
   if (p[0] === 'ia') return { vista: 'ia' };
+  if (p[0] === 'cobranzas') return { vista: 'cobranzas' };
   if (p[0] === 'avisos') return { vista: 'avisos' };
   if (p[0] === 'errores') return { vista: 'errores' };
   return { vista: 'tenants' };
@@ -69,6 +71,7 @@ function Panel({ ruta, yo, salir }: { ruta: Ruta; yo: { email: string } | null; 
   const nuevos = useAvisosNuevos();
   const nav = [
     { path: '', label: 'Tenants', activo: ruta.vista === 'tenants' || ruta.vista === 'tenant' || ruta.vista === 'nuevo' },
+    { path: '/cobranzas', label: 'Cobranzas', activo: ruta.vista === 'cobranzas' },
     { path: '/ia', label: 'IA', activo: ruta.vista === 'ia' },
     { path: '/avisos', label: 'Avisos', activo: ruta.vista === 'avisos', badge: nuevos },
     { path: '/uso', label: 'Uso y facturación', activo: ruta.vista === 'uso' },
@@ -108,6 +111,7 @@ function Panel({ ruta, yo, salir }: { ruta: Ruta; yo: { email: string } | null; 
         {ruta.vista === 'uso' && <Uso />}
         {ruta.vista === 'auditoria' && <Auditoria />}
         {ruta.vista === 'ia' && <IA />}
+        {ruta.vista === 'cobranzas' && <Cobranzas />}
         {ruta.vista === 'avisos' && <Avisos />}
         {ruta.vista === 'errores' && <Errores />}
       </main>

@@ -39,7 +39,10 @@ api.interceptors.response.use(
     return response;
   },
   (error) => {
-    if (error.response?.status === 402) {
+    if (error.response?.status === 423) {
+      // Cuenta en solo lectura por un pago vencido: el banner de cobranza se actualiza
+      window.dispatchEvent(new Event('pymeatenta:solo-lectura'));
+    } else if (error.response?.status === 402) {
       // Cuenta suspendida: la app muestra la pantalla de cuenta suspendida
       avisarSuspendido(error.response?.data?.error);
     } else if (error.response?.status === 401 && !String(error.config?.url || '').includes('/auth/login')) {

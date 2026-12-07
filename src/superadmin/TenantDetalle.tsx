@@ -8,13 +8,14 @@ import ListaAuditoria from './ListaAuditoria';
 import TenantIA from './TenantIA';
 import ConectarMeta from './ConectarMeta';
 import ConectarWhatsApp from './ConectarWhatsApp';
+import TenantFacturacion from './TenantFacturacion';
 import { PLANES_VENTA } from './AltaTenant';
 import { API_BASE } from '../tenant/store';
 import { mostrarLinkCopiable, AYUDA_INVITACION } from '../components/mostrarLink';
 
 const TABS = [
   ['resumen', 'Resumen'], ['general', 'General'], ['branding', 'Branding'], ['modulos', 'Módulos'], ['ia', 'IA'],
-  ['config', 'Configuración'], ['whatsapp', 'WhatsApp'], ['meta', 'Meta'], ['secretos', 'Secretos'], ['base', 'Base y migraciones'], ['uso', 'Uso'], ['auditoria', 'Auditoría'],
+  ['config', 'Configuración'], ['whatsapp', 'WhatsApp'], ['facturacion', 'Facturación'], ['meta', 'Meta'], ['secretos', 'Secretos'], ['base', 'Base y migraciones'], ['uso', 'Uso'], ['auditoria', 'Auditoría'],
 ] as const;
 
 export default function TenantDetalle({ id, tab = 'resumen' }: { id: number; tab?: string }) {
@@ -73,6 +74,7 @@ export default function TenantDetalle({ id, tab = 'resumen' }: { id: number; tab
       {activo === 'ia' && <TenantIA t={t} />}
       {activo === 'config' && <Config t={t} guardar={guardar} />}
       {activo === 'whatsapp' && <ConectarWhatsApp t={t} onCambio={setT} />}
+      {activo === 'facturacion' && <TenantFacturacion t={t} />}
       {activo === 'meta' && <ConectarMeta t={t} onCambio={setT} />}
       {activo === 'secretos' && <Secretos t={t} guardar={guardar} />}
       {activo === 'base' && <Base t={t} guardar={guardar} />}
