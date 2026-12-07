@@ -110,6 +110,34 @@ test.describe.serial('cobranzas', () => {
     expect(await desbordes(page)).toEqual([]);
   });
 
+  test('Bot de WhatsApp de PymeAtenta: ajustes, entrenamiento y chats se ven y se guardan', async ({ page }) => {
+    await entrarPanel(page);
+    await page.getByRole('button', { name: 'Bot de WhatsApp' }).click();
+    await expect(page.getByRole('heading', { name: 'Bot de WhatsApp de PymeAtenta' })).toBeVisible();
+    for (const t of ['Conexión', 'Avisos para vos', 'Ajustes', 'Entrenamiento', 'De dónde viene el prospecto', 'Probar el bot', 'Chats']) {
+      await expect(page.getByRole('heading', { name: t, exact: true })).toBeVisible();
+    }
+    await expect(page.getByText('Mensajes para mí (el chat con el propio número)')).toBeVisible();
+    await expect(page.getByLabel('Precios desde')).toHaveValue(/Bot de WhatsApp con IA: desde \$290\.000/);
+    const horas = page.getByLabel(/vuelve solo a un chat pausado/);
+    await expect(horas).toHaveValue('12');
+    await horas.fill('6');
+    await page.getByRole('button', { name: 'Guardar cambios' }).click();
+    await expect(page.getByText('Guardado: el bot lo usa desde el próximo mensaje')).toBeVisible();
+    await page.reload();
+    await expect(page.getByLabel(/vuelve solo a un chat pausado/)).toHaveValue('6');
+    await expect(page.getByText('Todavía no escribió nadie.')).toBeVisible();
+  });
+
+  test('en un celular de 390 px: Bot de WhatsApp entra sin desbordes', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await entrarPanel(page);
+    await page.goto(`${URL_CRM()}/superadmin/bot`);
+    await expect(page.getByRole('heading', { name: 'Bot de WhatsApp de PymeAtenta' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Entrenamiento' })).toBeVisible();
+    expect(await desbordes(page)).toEqual([]);
+  });
+
   test('en un celular de 390 px: Estado del sistema entra sin desbordes', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await entrarPanel(page);

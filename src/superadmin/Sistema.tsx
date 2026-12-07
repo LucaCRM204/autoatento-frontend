@@ -18,9 +18,9 @@ type Estado = {
     ultima_verificacion?: { at: string; ok: boolean; revisados: number; pagados: number; fallas: number } | null; proxima_verificacion?: string | null };
   cobranzas: Area & { automaticas: boolean; proxima_corrida: string | null; proximos_31_dias: { cobros: number; total: number; recargos: number; total_recargos: number } };
   arca: Area & { habilitado: boolean; ambiente: string; certificado: { vence: string; dias: number } | null };
-  whatsapp: Area & { tenants: { tenant_id: number; slug: string; nombre: string; tipo_cuenta: string; plan: string; usa_bot: boolean; bot_propio: boolean; estado: string | null; alcanzable: boolean | null; telefono: string | null; ultima_actividad: string | null; color: Color }[] };
+  whatsapp: Area & { casa?: { tenant_id: number; estado: string | null; conectado: boolean; avisos: string; avisos_en_cola: number; cobranzas_whatsapp: boolean } | null; tenants: { tenant_id: number; slug: string; nombre: string; tipo_cuenta: string; plan: string; usa_bot: boolean; bot_propio: boolean; estado: string | null; alcanzable: boolean | null; telefono: string | null; ultima_actividad: string | null; color: Color }[] };
   mails: Area & { proveedor: string | null };
-  backups: Area & { ultimo_ok?: { at: string; fecha: string; bases: number; kb: number; r2: boolean | null } | null; ultimo_intento?: { at: string; ok: boolean } };
+  backups: Area & { ultimo_ok?: { at: string; fecha: string; bases: number; kb: number; r2: boolean | null; r2_at?: string | null } | null; ultimo_intento?: { at: string; ok: boolean } };
   errores: Area & { abiertos: number; ultimas_24h: number };
 };
 
@@ -87,6 +87,7 @@ export default function Sistema() {
         <AreaCard titulo="Mails" area={d.mails} />
         <AreaCard titulo="Backups" area={d.backups}>
           {d.backups.ultimo_ok && <Fila k="Último backup OK" v={`${dmy(d.backups.ultimo_ok.fecha)} · ${d.backups.ultimo_ok.bases} bases · ${Math.round(d.backups.ultimo_ok.kb / 1024 * 10) / 10} MB${d.backups.ultimo_ok.r2 ? ' · copia en R2' : ''}`} />}
+          {d.backups.ultimo_ok?.r2 && d.backups.ultimo_ok.r2_at && <Fila k="Copia en R2" v={fecha(d.backups.ultimo_ok.r2_at)} />}
           {d.backups.ultimo_intento && !d.backups.ultimo_intento.ok && <Fila k="Último intento" v={`${fecha(d.backups.ultimo_intento.at)} · falló`} />}
         </AreaCard>
         <AreaCard titulo="Errores" area={d.errores}>
@@ -95,6 +96,15 @@ export default function Sistema() {
       </div>
       <Card titulo={<span className="flex items-center gap-2"><Semaforo color={d.whatsapp.color} />WhatsApp de cada cuenta</span>}>
         <p className="mb-3 text-sm font-medium text-slate-800">{d.whatsapp.resumen}</p>
+        {d.whatsapp.casa && (
+          <div className="mb-3 space-y-1 rounded-lg bg-slate-50 p-3 text-sm">
+            <p className="flex items-center gap-2 font-medium text-slate-800"><Semaforo color={d.whatsapp.casa.conectado ? 'verde' : 'amarillo'} chico />Número de PymeAtenta: {d.whatsapp.casa.conectado ? 'conectado' : (d.whatsapp.casa.estado || 'sin conectar').replace('_', ' ')}</p>
+            <Fila k="Avisos para vos" v={`${d.whatsapp.casa.avisos}${d.whatsapp.casa.avisos_en_cola ? ` · ${d.whatsapp.casa.avisos_en_cola} en espera` : ''}`} />
+            <Fila k="Avisos de cobro por WhatsApp" v={d.whatsapp.casa.cobranzas_whatsapp ? 'activados' : 'apagados (COBRANZAS_WHATSAPP)'} />
+            <button type="button" className="text-xs text-blue-600 underline" onClick={() => ir('/bot')}>Ir al Bot de WhatsApp</button>
+          </div>
+        )}
+        {!!d.whatsapp.notas?.length && <ul className="mb-3 space-y-1 text-xs text-slate-500">{d.whatsapp.notas.map((n) => <li key={n}>· {n}</li>)}</ul>}
         <ul className="divide-y divide-slate-100">
           {d.whatsapp.tenants.map((t) => (
             <li key={t.tenant_id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">

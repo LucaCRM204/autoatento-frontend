@@ -17,10 +17,11 @@ import Cobranzas from './Cobranzas';
 import Avisos from './Avisos';
 import Errores from './Errores';
 import Sistema from './Sistema';
+import BotCasa from './BotCasa';
 import { useAvisosNuevos } from './avisosNuevos';
 
 // ---------- mini router (pushState) ----------
-type Ruta = { vista: 'tenants' } | { vista: 'nuevo' } | { vista: 'tenant'; id: number; tab?: string } | { vista: 'uso' } | { vista: 'auditoria' } | { vista: 'ia' } | { vista: 'cobranzas' } | { vista: 'avisos' } | { vista: 'errores' } | { vista: 'sistema' };
+type Ruta = { vista: 'tenants' } | { vista: 'nuevo' } | { vista: 'tenant'; id: number; tab?: string } | { vista: 'uso' } | { vista: 'auditoria' } | { vista: 'ia' } | { vista: 'cobranzas' } | { vista: 'avisos' } | { vista: 'errores' } | { vista: 'sistema' } | { vista: 'bot' };
 
 function leerRuta(): Ruta {
   const p = window.location.pathname.replace(/^\/superadmin\/?/, '').split('/').filter(Boolean);
@@ -33,6 +34,7 @@ function leerRuta(): Ruta {
   if (p[0] === 'avisos') return { vista: 'avisos' };
   if (p[0] === 'errores') return { vista: 'errores' };
   if (p[0] === 'sistema') return { vista: 'sistema' };
+  if (p[0] === 'bot') return { vista: 'bot' };
   return { vista: 'tenants' };
 }
 
@@ -74,6 +76,7 @@ function Panel({ ruta, yo, salir }: { ruta: Ruta; yo: { email: string } | null; 
   const nav = [
     { path: '', label: 'Tenants', activo: ruta.vista === 'tenants' || ruta.vista === 'tenant' || ruta.vista === 'nuevo' },
     { path: '/cobranzas', label: 'Cobranzas', activo: ruta.vista === 'cobranzas' },
+    { path: '/bot', label: 'Bot de WhatsApp', activo: ruta.vista === 'bot' },
     { path: '/ia', label: 'IA', activo: ruta.vista === 'ia' },
     { path: '/avisos', label: 'Avisos', activo: ruta.vista === 'avisos', badge: nuevos },
     { path: '/uso', label: 'Uso y facturación', activo: ruta.vista === 'uso' },
@@ -118,6 +121,7 @@ function Panel({ ruta, yo, salir }: { ruta: Ruta; yo: { email: string } | null; 
         {ruta.vista === 'avisos' && <Avisos />}
         {ruta.vista === 'errores' && <Errores />}
         {ruta.vista === 'sistema' && <Sistema />}
+        {ruta.vista === 'bot' && <BotCasa />}
       </main>
       <Toasts />
     </div>
