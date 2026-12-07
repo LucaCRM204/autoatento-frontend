@@ -16,7 +16,7 @@ type Cobro = {
   items: { concepto: string; cantidad: number; unitario: number; importe: number }[]; pagado_at: string | null; pagado_monto: number | null; medio_pago: string | null; confirmado_por: string | null; mp_init_point: string | null; anulado_por: string | null;
 };
 type Datos = {
-  datos: null | { razon_social: string | null; doc_tipo: string | null; doc_numero: string | null; condicion_iva: string | null; email_facturacion: string | null; domicilio: string | null; telefono_whatsapp: string | null; fecha_alta: string | null; no_facturar: boolean; mora_pausada: boolean; mora_pausada_por: string | null; cobranza_estado: string; dias_atraso: number; mp_preapproval_estado: string | null; medio_caido: boolean; saldo_recargos: number };
+  datos: null | { razon_social: string | null; doc_tipo: string | null; doc_numero: string | null; condicion_iva: string | null; email_facturacion: string | null; domicilio: string | null; telefono_whatsapp: string | null; fecha_alta: string | null; no_facturar: boolean; mora_pausada: boolean; mora_pausada_por: string | null; cobranza_estado: string; dias_atraso: number; mp_preapproval_estado: string | null; medio_caido: boolean; saldo_recargos: number; setup_entrega_monto: number | null; setup_entregado_at: string | null; setup_entregado_por: string | null };
   precios: { plan: { nombre: string }; abono: Precio; usuario_extra: Precio; bloque: Precio; setup: Precio };
   precios_historial: { id: number; desde_periodo: string; efectivos: Record<string, number | null> | null; motivo: string | null; por: string; created_at: string }[];
   precios_por_mes: { periodo: string; estado: string; abono: number | null; usuario_extra: number | null; bloque: number | null }[];
@@ -52,7 +52,7 @@ export default function TenantFacturacion({ t }: { t: Tenant }) {
         <PreciosAcordados t={t} d={d} onGuardado={cargar} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <CobrarSetup t={t} setup={d.precios.setup.valor} onListo={cargar} />
+        <CobrarSetup t={t} setup={d.precios.setup.valor} f={f} onListo={cargar} />
         <Card titulo="Mora">
           <p className="text-sm text-slate-600">Vencimiento: 5 días corridos. Recargo del 5 % una vez por cobro; +10 días el bot sin IA; +20 solo lectura; +45 baja. Al pagar vuelve todo solo.</p>
           {f?.mora_pausada && <p className="mt-2 text-sm text-amber-700">Mora pausada por {f.mora_pausada_por}.</p>}
@@ -144,17 +144,27 @@ function PreciosAcordados({ t, d, onGuardado }: { t: Tenant; d: Datos; onGuardad
   );
 }
 
-function CobrarSetup({ t, setup, onListo }: { t: Tenant; setup: number | null; onListo: () => void }) {
+function CobrarSetup({ t, setup, f, onListo }: { t: Tenant; setup: number | null; f: Datos['datos']; onListo: () => void }) {
   const [monto, setMonto] = useState(setup ? String(setup) : '');
   const [modalidad, setModalidad] = useState<'50' | '100'>('50');
   const [links, setLinks] = useState<{ id: number; descripcion: string; total: number; monto_transferencia: number; link: string | null }[]>([]);
+  const [ocupado, setOcupado] = useState(false);
   const cobrar = async () => {
     try {
       const r = await sa.post(`/tenants/${t.id}/setup`, { monto: Number(monto.replace(/\./g, '').replace(',', '.')), modalidad });
       setLinks(r.data.cobros);
-      toast('Cobro de setup generado');
+      toast(modalidad === '50' ? 'Cobro del 50 % al inicio generado. El otro 50 % se genera al marcar "Entregado".' : 'Cobro de setup generado');
       onListo();
     } catch (e) { toast(errorDe(e), 'error'); }
+  };
+  const entregado = async () => {
+    setOcupado(true);
+    try {
+      const r = await sa.post(`/tenants/${t.id}/setup/entregado`);
+      setLinks([r.data.cobro]);
+      toast('Entregado: se generó el cobro del 50 % a la entrega y se avisó al cliente');
+      onListo();
+    } catch (e) { toast(errorDe(e), 'error'); } finally { setOcupado(false); }
   };
   return (
     <Card titulo="Cobrar setup">
@@ -163,6 +173,12 @@ function CobrarSetup({ t, setup, onListo }: { t: Tenant; setup: number | null; o
         <Field label="Modalidad"><Select value={modalidad} onChange={(e) => setModalidad(e.target.value as '50' | '100')}><option value="50">50 % ahora + 50 % a la entrega</option><option value="100">100 % con el descuento de la oferta</option></Select></Field>
       </div>
       <Button className="mt-2" disabled={!monto} onClick={cobrar}>Cobrar setup</Button>
+      {f?.setup_entrega_monto ? (
+        <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <p>Falta el 50 % a la entrega: <b>{pesos(f.setup_entrega_monto)}</b>. Se cobra cuando lo marques como entregado.</p>
+          <Button className="mt-2" disabled={ocupado} onClick={entregado}>{ocupado ? 'Generando…' : 'Entregado'}</Button>
+        </div>
+      ) : f?.setup_entregado_at ? <p className="mt-3 text-xs text-slate-500">Setup entregado el {dmy(f.setup_entregado_at.slice(0, 10))} ({f.setup_entregado_por}).</p> : null}
       {links.length > 0 && (
         <ul className="mt-3 space-y-1 text-sm">
           {links.map((l) => <li key={l.id}>{l.descripcion}: {pesos(l.total)} (transferencia {pesos(l.monto_transferencia)}){l.link ? <> · <a className="text-blue-600 underline" href={l.link} target="_blank" rel="noreferrer">link de pago</a></> : ''}</li>)}
@@ -175,6 +191,15 @@ function CobrarSetup({ t, setup, onListo }: { t: Tenant; setup: number | null; o
 function ListaCobros({ d, onCambio }: { d: Datos; onCambio: () => void }) {
   const [anular, setAnular] = useState<Cobro | null>(null);
   const hacer = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); toast(ok); onCambio(); } catch (e) { toast(errorDe(e), 'error'); } };
+  const verificar = async (c: Cobro) => {
+    try {
+      const r = await sa.post(`/cobros/${c.id}/verificar`);
+      const pagos: { estado: string }[] = r.data.pagos || [];
+      if (r.data.pagado) toast(`Cobro #${c.id} pagado`);
+      else toast(pagos.length ? `Mercado Pago tiene ${pagos.length} intento(s) de pago (${pagos.map((p) => p.estado).join(', ')}), ninguno aprobado` : 'Mercado Pago todavía no tiene pagos para este cobro', 'error');
+      onCambio();
+    } catch (e) { toast(errorDe(e), 'error'); }
+  };
   return (
     <Card titulo={`Cobros (${d.cobros.length})`}>
       {d.cobros.length === 0 ? <p className="text-sm text-slate-500">Todavía no hay cobros. Se generan solos el día del alta de cada mes.</p> : (
@@ -200,6 +225,7 @@ function ListaCobros({ d, onCambio }: { d: Datos; onCambio: () => void }) {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {abierto && d.banderas.mercadopago && <Button variante="secundario" onClick={() => hacer(async () => { const r = await sa.post(`/cobros/${c.id}/link`); await navigator.clipboard?.writeText(r.data.link).catch(() => {}); }, 'Link de pago copiado')}>Copiar link de pago</Button>}
+                  {abierto && d.banderas.mercadopago && <Button variante="secundario" onClick={() => verificar(c)}>Verificar pago</Button>}
                   {abierto && comps.map((x) => <Button key={x.id} variante="secundario" onClick={() => descargar(`/comprobantes/${x.id}`, x.nombre || 'comprobante')}>Ver comprobante</Button>)}
                   {abierto && <Button onClick={() => hacer(() => sa.post(`/cobros/${c.id}/confirmar`, comps[0] ? { comprobante_id: comps[0].id } : {}), 'Pago confirmado')}>Confirmar transferencia</Button>}
                   {abierto && <Button variante="secundario" onClick={() => { const dias = Number(window.prompt('¿Cuántos días más?', '5')); if (dias) hacer(() => sa.post(`/cobros/${c.id}/prorroga`, { dias }), `Se dieron ${dias} días más`); }}>Unos días más</Button>}

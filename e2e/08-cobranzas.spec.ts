@@ -35,7 +35,12 @@ test.describe.serial('cobranzas', () => {
     await page.getByLabel('Precio del setup').fill('300000');
     await page.getByRole('button', { name: 'Cobrar setup' }).click();
     await expect(page.getByText('Setup: 50 % al inicio').first()).toBeVisible();
+    // El 50 % a la entrega se genera recién al marcar "Entregado"
+    await expect(page.getByText(/Falta el 50 % a la entrega/)).toBeVisible();
+    await expect(page.getByText(/#\d+ · Setup: 50 % a la entrega/)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Entregado', exact: true }).click();
     await expect(page.getByText(/#\d+ · Setup: 50 % a la entrega/)).toBeVisible();
+    await expect(page.getByText(/Setup entregado el/)).toBeVisible();
 
     await page.goto(`${URL_CRM()}/superadmin/cobranzas`);
     await expect(page.getByRole('heading', { name: 'Cobranzas' })).toBeVisible();

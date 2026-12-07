@@ -50,7 +50,14 @@ export default function MiCuentaFacturacion() {
   useEffect(() => {
     cargar();
     const p = new URLSearchParams(window.location.search);
-    if (p.get('pago') === 'ok') setMsg({ tipo: 'ok', texto: 'Recibimos tu pago. En unos minutos se acredita y te llega la factura.' });
+    if (p.get('pago') === 'ok') {
+      setMsg({ tipo: 'ok', texto: 'Recibimos tu pago. En unos minutos se acredita y te llega la factura.' });
+      // Al volver del checkout se busca el pago en Mercado Pago, sin esperar el aviso
+      api.post('/facturacion/verificar').then((r) => {
+        if (r.data.pagados?.length) setMsg({ tipo: 'ok', texto: '¡Listo! Tu pago ya está acreditado. Te llega la factura por email.' });
+        cargar();
+      }).catch(() => {});
+    }
     if (p.get('pago') === 'pendiente') setMsg({ tipo: 'ok', texto: 'Tu pago quedó pendiente (por ejemplo, Rapipago o Pago Fácil). Se acredita cuando lo pagues.' });
     if (p.get('debito') === 'ok') setMsg({ tipo: 'ok', texto: 'Listo: adheriste el débito automático.' });
   }, [cargar]);
