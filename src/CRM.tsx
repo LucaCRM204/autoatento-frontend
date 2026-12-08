@@ -2616,7 +2616,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
           </div>
           {(modulo("whatsapp_bot") || modulo("chat_whatsapp")) && (
             <WhatsAppEstado
-              onAbrir={modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual)) ? () => { setActiveSection("whatsapp_admin"); setMenuAbierto(false); } : undefined}
+              onAbrir={!!WHATSAPP_BOT_URL && modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual)) ? () => { setActiveSection("whatsapp_admin"); setMenuAbierto(false); } : undefined}
             />
           )}
         </div>
@@ -2654,7 +2654,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
     ...(canManageUsers()
       ? [{ key: "users", label: "Usuarios", Icon: Settings }]
       : []),
-    ...(modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual))
+    ...(!!WHATSAPP_BOT_URL && modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual))
       ? [{ key: "whatsapp_admin", label: "WhatsApp Admin", Icon: MessageCircle }]
       : []),
     ...(modulo("agente_ia") && (isOwner() || ["director", "gerente"].includes(rolActual))
@@ -5791,7 +5791,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
           </div>
         )}
     {/* WhatsApp Admin */}
-{activeSection === "whatsapp_admin" && modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual)) && (
+{activeSection === "whatsapp_admin" && !!WHATSAPP_BOT_URL && modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual)) && (
   <div className="space-y-6">
     <WhatsAppAdmin
       botApiUrl={WHATSAPP_BOT_URL}
