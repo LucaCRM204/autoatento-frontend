@@ -54,10 +54,11 @@ function capturarImpersonacion() {
 
 function aplicarBranding(t: TenantInfo) {
   const nombre = t.branding?.nombre || 'PymeAtenta';
-  document.title = `${nombre} · CRM`;
+  const atiendex = t.producto === 'atiendex';
+  document.title = `${nombre} · ${atiendex ? 'Atiendex' : 'CRM'}`;
   const color = t.branding?.color_primario || DEFAULT_COLOR;
   document.documentElement.style.setProperty('--color-primario', color);
-  const icono = t.branding?.favicon_url || t.branding?.logo_url || '/pymeatenta.svg';
+  const icono = t.branding?.favicon_url || t.branding?.logo_url || (atiendex ? '/atiendex.svg' : '/pymeatenta.svg');
   let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if (!link) {
     link = document.createElement('link');
@@ -66,7 +67,7 @@ function aplicarBranding(t: TenantInfo) {
   }
   link.href = icono;
   link.removeAttribute('type');
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#ffffff');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', atiendex ? '#0b0b10' : '#ffffff');
 }
 
 type Estado =

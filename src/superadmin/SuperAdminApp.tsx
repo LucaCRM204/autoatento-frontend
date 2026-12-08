@@ -5,7 +5,7 @@
  * uso para facturar y auditoría. Usa /api/superadmin/* (sin tenant).
  */
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { sa, sesion, errorDe, EVENTO_SALIR, type Tenant, type EventoAuditoria } from './api';
+import { sa, sesion, errorDe, EVENTO_SALIR, PRODUCTOS, type Tenant, type EventoAuditoria } from './api';
 import { Button, Card, EstadoBadge, Field, Input, Select, Aviso, Toasts } from './ui';
 import { fecha } from './formato';
 import { ir } from './nav';
@@ -180,6 +180,7 @@ function ListaTenants() {
   const [error, setError] = useState('');
   const [q, setQ] = useState('');
   const [estado, setEstado] = useState('todos');
+  const [producto, setProducto] = useState('todos');
 
   useEffect(() => {
     sa.get('/tenants')
@@ -189,9 +190,24 @@ function ListaTenants() {
 
   const filtrados = useMemo(() => (tenants || []).filter((t) => {
     if (estado !== 'todos' && t.estado !== estado) return false;
+    if (producto !== 'todos' && (t.producto || 'crm') !== producto) return false;
     const s = q.trim().toLowerCase();
     return !s || t.nombre.toLowerCase().includes(s) || t.slug.includes(s) || t.dominios.some((d) => d.includes(s));
-  }), [tenants, q, estado]);
+  }), [tenants, q, estado, producto]);
+
+  /** Cuentas activas por producto (para ver de un vistazo cuánto pesa cada uno). */
+  const porProducto = useMemo(() => {
+    const m: Record<string, { cuentas: number; usuarios: number; leads: number }> = {};
+    for (const t of tenants || []) {
+      if (t.estado !== 'activo') continue;
+      const k = t.producto || 'crm';
+      m[k] = m[k] || { cuentas: 0, usuarios: 0, leads: 0 };
+      m[k].cuentas += 1;
+      m[k].usuarios += t.uso_mes?.usuarios_activos || 0;
+      m[k].leads += t.uso_mes?.leads_ingresados || 0;
+    }
+    return m;
+  }, [tenants]);
 
   const totales = useMemo(() => (tenants || []).filter((t) => t.estado === 'activo').reduce(
     (a, t) => ({ tenants: a.tenants + 1, usuarios: a.usuarios + (t.uso_mes?.usuarios_activos || 0), leads: a.leads + (t.uso_mes?.leads_ingresados || 0) }),
@@ -216,6 +232,16 @@ function ListaTenants() {
         ))}
       </div>
 
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {Object.keys(PRODUCTOS).map((k) => (
+          <button key={k} type="button" onClick={() => setProducto(producto === k ? 'todos' : k)} aria-pressed={producto === k}
+            className={`text-left rounded-lg border px-3 py-2 bg-white ${producto === k ? 'border-slate-900 ring-1 ring-slate-900' : 'border-slate-200 hover:border-slate-400'}`}>
+            <div className="flex items-center justify-between"><ProductoBadge producto={k} /><b className="text-slate-900">{porProducto[k]?.cuentas || 0}</b></div>
+            <div className="mt-1 text-xs text-slate-500">{porProducto[k]?.usuarios || 0} usuarios · {porProducto[k]?.leads || 0} {k === 'atiendex' ? 'clientes nuevos' : 'leads'}</div>
+          </button>
+        ))}
+      </div>
+
       <div className="flex flex-col sm:flex-row gap-2">
         <Input placeholder="Buscar por nombre, slug o dominio" value={q} onChange={(e) => setQ(e.target.value)} />
         <Select value={estado} onChange={(e) => setEstado(e.target.value)} className="sm:w-48">
@@ -223,6 +249,10 @@ function ListaTenants() {
           <option value="activo">Activos</option>
           <option value="suspendido">Suspendidos</option>
           <option value="baja">De baja</option>
+        </Select>
+        <Select value={producto} onChange={(e) => setProducto(e.target.value)} className="sm:w-48" aria-label="Producto">
+          <option value="todos">Todos los productos</option>
+          {Object.entries(PRODUCTOS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </Select>
       </div>
 
@@ -239,7 +269,7 @@ function ListaTenants() {
                 <span className="h-9 w-9 rounded-lg shrink-0" style={{ background: t.branding?.color_primario || '#2563eb' }} />
                 <div className="min-w-0">
                   <div className="font-semibold text-slate-900 truncate">{t.branding?.nombre || t.nombre}</div>
-                  <div className="text-xs text-slate-500 truncate">{t.slug} · plan {t.plan}</div>
+                  <div className="text-xs text-slate-500 truncate flex items-center gap-1.5"><ProductoBadge producto={t.producto || 'crm'} /> {t.slug} · plan {t.plan}</div>
                 </div>
               </div>
               <EstadoBadge estado={t.estado} />
@@ -254,6 +284,12 @@ function ListaTenants() {
       </div>
     </div>
   );
+}
+
+function ProductoBadge({ producto }: { producto: string }) {
+  const c = producto === 'atiendex' ? 'bg-red-50 text-red-700 border-red-200' : producto === 'bot' ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+    : producto === 'pack' ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-sky-50 text-sky-700 border-sky-200';
+  return <span className={`inline-block shrink-0 rounded border px-1.5 py-px text-[11px] font-medium ${c}`}>{PRODUCTOS[producto] || producto}</span>;
 }
 
 // ---------- uso / facturación ----------

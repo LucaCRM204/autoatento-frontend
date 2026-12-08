@@ -1,6 +1,6 @@
 /** Alta de tenant: schema nuevo (con owner) o base existente (con o sin migrar). */
 import { useState, type FormEvent } from 'react';
-import { sa, errorDe, MODULOS, problemaSlug, useConfigPanel } from './api';
+import { sa, errorDe, MODULOS, PRODUCTOS, problemaSlug, useConfigPanel } from './api';
 import { Button, Card, Field, Input, Select, Aviso } from './ui';
 import { lista, toast } from './formato';
 import { ir } from './nav';
@@ -17,15 +17,27 @@ const ZONAS = [
 /** Planes de la landing (precios editables en IA → Planes). Los viejos quedan para tenants existentes. */
 export const PLANES_VENTA = [
   ['bot', 'Bot · $120.000/mes'], ['crm', 'CRM · $160.000/mes'], ['pack', 'Pack (Bot + CRM) · $220.000/mes'],
+  ['atx_solo', 'Atiendex Solo (1 profesional)'], ['atx_equipo', 'Atiendex Equipo (hasta 5)'], ['atx_centro', 'Atiendex Centro (hasta 15)'],
   ['esencial', 'Esencial (anterior)'], ['pro', 'Pro (anterior)'], ['arm', 'A medida'],
 ] as const;
+
+/** Módulos de una cuenta Atiendex (agenda + bot recepcionista, sin embudo de ventas). */
+const MODULOS_ATIENDEX: Record<string, boolean> = {
+  agenda: true, crm_ventas: false, whatsapp_bot: true, chat_whatsapp: true,
+  agente_ia: false, presupuestos: false, metas: false, ranking: false, analytics: false, asignar_tareas: false,
+};
 
 export default function AltaTenant({ onCreado }: { onCreado: (id: number) => void }) {
   const [modo, setModo] = useState<'nuevo' | 'existente'>('nuevo');
   const [nombre, setNombre] = useState('');
   const [slug, setSlug] = useState('');
   const [slugTocado, setSlugTocado] = useState(false);
+  const [producto, setProducto] = useState<'crm' | 'bot' | 'pack' | 'atiendex'>('pack');
   const [plan, setPlan] = useState('pack');
+  const [rubroAgenda, setRubroAgenda] = useState('');
+  const [pruebaGratis, setPruebaGratis] = useState(true);
+  const [pruebaDias, setPruebaDias] = useState('');
+  const atiendex = producto === 'atiendex';
   const [rubro, setRubro] = useState('');
   const [dominios, setDominios] = useState('');
   const [color, setColor] = useState('#ff4f00');
@@ -34,7 +46,7 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
   const [timezone, setTimezone] = useState(ZONAS[0]);
   const [waBotUrl, setWaBotUrl] = useState('');
   const [modulos, setModulos] = useState<Record<string, boolean>>(
-    Object.fromEntries(MODULOS.map((m) => [m.key, true])));
+    Object.fromEntries(MODULOS.map((m) => [m.key, m.key !== 'agenda'])));
   const [ownerEmail, setOwnerEmail] = useState('');
   const [ownerNombre, setOwnerNombre] = useState('');
   const [ownerPass, setOwnerPass] = useState('');
@@ -60,14 +72,31 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
     if (p === 'bot' || p === 'pack') setModulos((m) => ({ ...m, whatsapp_bot: true, chat_whatsapp: true }));
   };
 
+  /** Producto: Atiendex trae sus planes, sus módulos y el rojo de la marca. */
+  const elegirProducto = (pr: typeof producto) => {
+    setProducto(pr);
+    if (pr === 'atiendex') {
+      setPlan('atx_solo');
+      setModulos((m) => ({ ...m, ...MODULOS_ATIENDEX }));
+      setColor('#E63946');
+    } else {
+      setPlan(pr);
+      setModulos((m) => ({ ...m, agenda: false, crm_ventas: true, ...(pr === 'crm' ? { whatsapp_bot: false } : { whatsapp_bot: true, chat_whatsapp: true }) }));
+      if (color === '#E63946') setColor('#ff4f00');
+    }
+  };
+
   const enviar = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
     if (errorSlug) return setError(`Slug: ${errorSlug}`);
-    if (!rubro) return setError('Elegí el rubro del cliente');
+    if (!atiendex && !rubro) return setError('Elegí el rubro del cliente');
+    if (atiendex && !rubroAgenda) return setError('Elegí el rubro del negocio (barbería, consultorio...)');
     const listaMarcas = lista(marcas).map((m) => m.toLowerCase());
     const body: Record<string, unknown> = {
-      slug, nombre, plan, rubro,
+      slug, nombre, plan, producto, rubro: atiendex ? (rubro || cfg?.rubro_default || 'servicios') : rubro,
+      ...(atiendex ? { rubro_agenda: rubroAgenda } : {}),
+      prueba_gratis: pruebaGratis, ...(pruebaGratis && pruebaDias ? { prueba_dias: Number(pruebaDias) } : {}),
       dominios: lista(dominios),
       branding: { nombre, color_primario: color, ...(logo ? { logo_url: logo } : {}) },
       modulos,
@@ -92,8 +121,9 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
       const r = await sa.post('/tenants', body);
       const mig = r.data.migraciones?.omitidas ? 'migraciones pendientes' : `${r.data.migraciones?.aplicadas?.length || 0} migraciones aplicadas`;
       const inv = r.data.invitacion;
+      const pg = r.data.prueba_gratis ? ` · prueba gratis hasta ${r.data.prueba_gratis.hasta}` : '';
       const txtInv = !inv ? '' : inv.enviada ? ` · invitación enviada a ${ownerEmail}` : inv.link ? ' · el email no salió: copiá el link de invitación' : ' · la invitación NO se pudo mandar: reenviala desde Acciones';
-      toast(`Tenant "${r.data.slug}" creado · ${mig}${txtInv}`);
+      toast(`Tenant "${r.data.slug}" creado · ${mig}${pg}${txtInv}`);
       if (inv && !inv.enviada && inv.link) {
         mostrarLinkCopiable({ titulo: `Invitación para ${ownerEmail}`, mensaje: 'El email no salió (todavía no hay envío de emails configurado). Pasale este link al dueño para que elija su contraseña:', link: inv.link, ayuda: AYUDA_INVITACION });
       }
@@ -122,6 +152,18 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
         ))}
       </div>
 
+      <Card titulo="Producto">
+        <div className="grid gap-2 sm:grid-cols-4">
+          {(['pack', 'crm', 'bot', 'atiendex'] as const).map((k) => (
+            <button key={k} type="button" onClick={() => elegirProducto(k)} aria-pressed={producto === k}
+              className={`text-left rounded-lg border px-3 py-2 ${producto === k ? (k === 'atiendex' ? 'border-red-500 bg-red-50 ring-1 ring-red-500' : 'border-orange-500 bg-orange-50 ring-1 ring-orange-500') : 'border-slate-200 hover:bg-slate-50'}`}>
+              <div className="text-sm font-semibold text-slate-900">{PRODUCTOS[k]}</div>
+              <div className="text-xs text-slate-500">{k === 'atiendex' ? 'Turnos: agenda + recepcionista 24/7' : k === 'pack' ? 'CRM + bot de WhatsApp' : k === 'crm' ? 'Solo el CRM' : 'Solo el bot'}</div>
+            </button>
+          ))}
+        </div>
+      </Card>
+
       <Card titulo="Datos">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Nombre visible">
@@ -137,7 +179,21 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
               ? <span className="font-mono break-all">https://{slug && !errorSlug ? slug : '<slug>'}.{cfg.base_domain}</span>
               : <span className="text-amber-700">{cfg ? 'el backend no tiene BASE_DOMAIN: el CRM se abre solo por los dominios propios' : '…'}</span>}
           </div>
-          <div className="sm:col-span-2">
+          {atiendex && (
+            <div className="sm:col-span-2">
+              <Field label="Rubro del negocio" grupo ayuda="Le carga los servicios típicos del rubro (editables) y el nombre del recepcionista. En salud el bot nunca pide datos médicos.">
+                <div className="grid gap-2 grid-cols-2 sm:grid-cols-4">
+                  {(cfg?.rubros_agenda || []).map((r) => (
+                    <button key={r.key} type="button" onClick={() => setRubroAgenda(r.key)} aria-pressed={rubroAgenda === r.key}
+                      className={`text-left rounded-lg border px-3 py-2 text-sm ${rubroAgenda === r.key ? 'border-red-500 bg-red-50 ring-1 ring-red-500' : 'border-slate-200 hover:bg-slate-50'}`}>
+                      <span className="font-semibold text-slate-900">{r.nombre}</span>{r.es_salud && <span className="block text-xs text-slate-500">Salud</span>}
+                    </button>
+                  ))}
+                </div>
+              </Field>
+            </div>
+          )}
+          <div className={`sm:col-span-2 ${atiendex ? 'hidden' : ''}`}>
             <Field label="Rubro" grupo ayuda="Carga las etapas del embudo, los campos, las etiquetas, las plantillas y los prompts del bot y del agente. El cliente después lo adapta desde Configuración.">
               <div className="grid gap-2 sm:grid-cols-3">
                 {(cfg?.rubros || []).map((r) => (
@@ -153,8 +209,14 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
           </div>
           <Field label="Plan">
             <Select value={plan} onChange={(e) => elegirPlan(e.target.value)}>
-              {PLANES_VENTA.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              {PLANES_VENTA.filter(([k]) => k.startsWith('atx_') === atiendex).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </Select>
+          </Field>
+          <Field label="Prueba gratis" ayuda="El primer abono se genera cuando termina la prueba. Vacío = los días del plan (IA → Planes).">
+            <div className="flex items-center gap-3">
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={pruebaGratis} onChange={(e) => setPruebaGratis(e.target.checked)} /> Con prueba</label>
+              {pruebaGratis && <Input type="number" min="1" max="365" placeholder="días del plan" value={pruebaDias} onChange={(e) => setPruebaDias(e.target.value)} className="w-36" />}
+            </div>
           </Field>
           <Field label="Zona horaria">
             <Select value={timezone} onChange={(e) => setTimezone(e.target.value)}>{ZONAS.map((z) => <option key={z}>{z}</option>)}</Select>
@@ -162,9 +224,11 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
           <Field label="Dominios propios (opcional)" ayuda="Del cliente, separados por coma. Ej: crm.cliente.com.ar. El subdominio de arriba funciona sin cargarlo.">
             <Input value={dominios} onChange={(e) => setDominios(e.target.value)} placeholder="crm.cliente.com.ar" />
           </Field>
-          <Field label="Marcas" ayuda="Separadas por coma; la primera es la default">
-            <Input value={marcas} onChange={(e) => setMarcas(e.target.value)} placeholder="fiat, jeep" />
-          </Field>
+          {!atiendex && (
+            <Field label="Marcas" ayuda="Separadas por coma; la primera es la default">
+              <Input value={marcas} onChange={(e) => setMarcas(e.target.value)} placeholder="fiat, jeep" />
+            </Field>
+          )}
           <Field label="Color primario">
             <div className="flex gap-2"><input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="h-10 w-14 rounded border border-slate-300" /><Input value={color} onChange={(e) => setColor(e.target.value)} /></div>
           </Field>

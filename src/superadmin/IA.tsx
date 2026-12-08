@@ -9,7 +9,7 @@ import { Button, Card, Field, Input, Textarea, Aviso } from './ui';
 import { toast, usd, plata } from './formato';
 import { ir } from './nav';
 
-export interface Plan { plan: string; nombre: string; precio_mensual: number; ia_respuestas_mes: number; conversaciones_mes?: number | null; usuarios_incluidos?: number | null; precio_usuario_extra?: number }
+export interface Plan { plan: string; nombre: string; precio_mensual: number; ia_respuestas_mes: number; conversaciones_mes?: number | null; usuarios_incluidos?: number | null; precio_usuario_extra?: number; producto?: string; profesionales_incluidos?: number | null; precio_profesional_extra?: number; prueba_dias?: number }
 export interface Paquete { respuestas: number; precio: number }
 interface Ajustes { ia_tope_global_usd: number | null; ia_mensaje_derivacion: string; ia_paquetes: Paquete[]; moneda: string; cotizacion_usd: number | null }
 interface Totales { respuestas: number; costo_usd: number; costo_por_respuesta_usd: number | null; paga: number; costo_en_moneda: number | null; margen: number | null }
@@ -90,15 +90,23 @@ function Planes({ planes, moneda, onGuardado }: { planes: Plan[]; moneda: string
   return (
     <Card titulo="Planes">
       <p className="text-sm text-slate-500 mb-3">El cupo de respuestas de IA se reinicia cada mes. A un tenant le podés poner un cupo propio desde su pestaña IA.</p>
-      <div className="grid gap-3 md:grid-cols-3">
-        {planes.map((p) => <PlanForm key={p.plan} p={p} moneda={moneda} onGuardado={onGuardado} />)}
-      </div>
+      {[['PymeAtenta (CRM y bot)', planes.filter((p) => p.producto !== 'atiendex')], ['Atiendex (turnos)', planes.filter((p) => p.producto === 'atiendex')]]
+        .filter(([, ps]) => (ps as Plan[]).length).map(([titulo, ps]) => (
+          <div key={titulo as string} className="mb-4">
+            <h3 className="text-sm font-semibold text-slate-700 mb-2">{titulo as string}</h3>
+            <div className="grid gap-3 md:grid-cols-3">
+              {(ps as Plan[]).map((p) => <PlanForm key={p.plan} p={p} moneda={moneda} onGuardado={onGuardado} />)}
+            </div>
+          </div>
+        ))}
     </Card>
   );
 }
 
 function PlanForm({ p, moneda, onGuardado }: { p: Plan; moneda: string; onGuardado: () => void }) {
-  const [f, setF] = useState({ nombre: p.nombre, precio: String(p.precio_mensual), cupo: String(p.ia_respuestas_mes), incluidos: p.usuarios_incluidos == null ? '' : String(p.usuarios_incluidos), extra: String(p.precio_usuario_extra || 0), conv: p.conversaciones_mes == null ? '' : String(p.conversaciones_mes) });
+  const [f, setF] = useState({ nombre: p.nombre, precio: String(p.precio_mensual), cupo: String(p.ia_respuestas_mes), incluidos: p.usuarios_incluidos == null ? '' : String(p.usuarios_incluidos), extra: String(p.precio_usuario_extra || 0), conv: p.conversaciones_mes == null ? '' : String(p.conversaciones_mes),
+    prof: p.profesionales_incluidos == null ? '' : String(p.profesionales_incluidos), profExtra: String(p.precio_profesional_extra || 0), prueba: String(p.prueba_dias || 0) });
+  const atx = p.producto === 'atiendex';
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
   const guardar = async () => {
@@ -114,9 +122,16 @@ function PlanForm({ p, moneda, onGuardado }: { p: Plan; moneda: string; onGuarda
     const conv = f.conv.trim() === '' ? null : Number(f.conv);
     if (conv !== null && (!Number.isInteger(conv) || conv < 0)) return setError('Conversaciones: un número entero (vacío = sin bot)');
     if (!Number.isFinite(extra) || extra < 0) return setError('El precio por usuario extra tiene que ser un número positivo');
+    const prof = f.prof.trim() === '' ? null : Number(f.prof);
+    if (prof !== null && (!Number.isInteger(prof) || prof < 0)) return setError('Profesionales incluidos: un número entero (vacío = sin límite)');
+    const profExtra = Number(f.profExtra || 0);
+    if (!Number.isFinite(profExtra) || profExtra < 0) return setError('El precio por profesional extra tiene que ser un número positivo');
+    const prueba = Number(f.prueba || 0);
+    if (!Number.isInteger(prueba) || prueba < 0 || prueba > 365) return setError('Prueba gratis: días entre 0 y 365');
     setGuardando(true);
     try {
-      await sa.put(`/ia/planes/${p.plan}`, { nombre: f.nombre.trim(), precio_mensual: precio, ia_respuestas_mes: cupo, usuarios_incluidos: incluidos, precio_usuario_extra: extra, conversaciones_mes: conv });
+      await sa.put(`/ia/planes/${p.plan}`, { nombre: f.nombre.trim(), precio_mensual: precio, ia_respuestas_mes: cupo, usuarios_incluidos: incluidos, precio_usuario_extra: extra, conversaciones_mes: conv,
+        prueba_dias: prueba, ...(atx ? { profesionales_incluidos: prof, precio_profesional_extra: profExtra } : {}) });
       toast(`Plan ${f.nombre} guardado`);
       onGuardado();
     } catch (e) {
@@ -134,6 +149,11 @@ function PlanForm({ p, moneda, onGuardado }: { p: Plan; moneda: string; onGuarda
       <Field label="Respuestas de IA por mes" ayuda="Tope interno del asistente del CRM"><Input type="number" min="0" step="1" inputMode="numeric" value={f.cupo} onChange={(e) => setF({ ...f, cupo: e.target.value })} /></Field>
       <Field label="Usuarios del CRM incluidos" ayuda="Vacío = sin límite"><Input type="number" min="0" step="1" inputMode="numeric" value={f.incluidos} onChange={(e) => setF({ ...f, incluidos: e.target.value })} /></Field>
       <Field label={`Precio por usuario extra (${moneda}/mes)`}><Input type="number" min="0" step="any" inputMode="decimal" value={f.extra} onChange={(e) => setF({ ...f, extra: e.target.value })} /></Field>
+      {atx && <>
+        <Field label="Profesionales incluidos" ayuda="Vacío = sin límite"><Input type="number" min="0" step="1" inputMode="numeric" value={f.prof} onChange={(e) => setF({ ...f, prof: e.target.value })} /></Field>
+        <Field label={`Precio por profesional extra (${moneda}/mes)`} ayuda="0 = el plan no deja pasarse del límite"><Input type="number" min="0" step="any" inputMode="decimal" value={f.profExtra} onChange={(e) => setF({ ...f, profExtra: e.target.value })} /></Field>
+      </>}
+      <Field label="Prueba gratis (días)" ayuda="0 = sin prueba. Se usa en las altas nuevas."><Input type="number" min="0" max="365" step="1" inputMode="numeric" value={f.prueba} onChange={(e) => setF({ ...f, prueba: e.target.value })} /></Field>
       {error && <Aviso tipo="error">{error}</Aviso>}
       <Button variante="secundario" className="w-full" onClick={guardar} disabled={guardando}>{guardando ? 'Guardando…' : 'Guardar plan'}</Button>
     </div>

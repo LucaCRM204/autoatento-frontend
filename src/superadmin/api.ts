@@ -48,6 +48,10 @@ export interface ConfigPanel {
   planes?: string[];
   /** Módulos sugeridos por rubro (ej. presupuestos solo en concesionarias). */
   modulos_por_rubro?: Record<string, Record<string, boolean>>;
+  /** Productos: crm, bot, pack, atiendex. */
+  productos?: string[];
+  /** Rubros de Atiendex (plantillas de servicios: barbería, consultorio, estética...). */
+  rubros_agenda?: { key: string; nombre: string; es_salud: boolean }[];
 }
 
 let configCache: Promise<ConfigPanel> | null = null;
@@ -82,7 +86,12 @@ export const MODULOS: { key: string; nombre: string; ayuda: string }[] = [
   { key: 'ranking', nombre: 'Ranking', ayuda: 'Ranking de vendedores' },
   { key: 'analytics', nombre: 'Análisis diario', ayuda: 'Reportes para dirección' },
   { key: 'asignar_tareas', nombre: 'Asignar tareas', ayuda: 'Tareas de supervisores a vendedores' },
+  { key: 'crm_ventas', nombre: 'Embudo de ventas', ayuda: 'Leads, embudo, metas y ranking (apagado en las cuentas solo Atiendex)' },
+  { key: 'agenda', nombre: 'Agenda de turnos (Atiendex)', ayuda: 'Agenda, recepcionista de turnos, recordatorios y lista de espera' },
 ];
+
+/** Productos que se venden (cada tenant tiene uno). */
+export const PRODUCTOS: Record<string, string> = { crm: 'CRM', bot: 'Bot', pack: 'Pack', atiendex: 'Atiendex' };
 
 export const SECRETOS: { key: string; nombre: string; ayuda: string }[] = [
   { key: 'wa_bot_key', nombre: 'Key del bot de WhatsApp', ayuda: 'AGENT_BOT_KEY del .env del bot' },
@@ -111,7 +120,9 @@ export interface Tenant {
   slug: string;
   nombre: string;
   estado: 'activo' | 'suspendido' | 'baja';
-  plan: 'bot' | 'crm' | 'pack' | 'esencial' | 'pro' | 'arm';
+  plan: 'bot' | 'crm' | 'pack' | 'esencial' | 'pro' | 'arm' | 'atx_solo' | 'atx_equipo' | 'atx_centro';
+  /** Producto: crm, bot, pack o atiendex (Atiendex = agenda de turnos con marca propia). */
+  producto?: 'crm' | 'bot' | 'pack' | 'atiendex';
   dominios: string[];
   /** https://<slug>.<BASE_DOMAIN>, o null si el backend no tiene BASE_DOMAIN. */
   url: string | null;

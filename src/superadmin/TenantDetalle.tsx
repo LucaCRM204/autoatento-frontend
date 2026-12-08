@@ -1,6 +1,6 @@
 /** Detalle y edición de un tenant (pestañas). */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { sa, errorDe, MODULOS, SECRETOS, useConfigPanel, type Tenant, type EventoAuditoria } from './api';
+import { sa, errorDe, MODULOS, PRODUCTOS, SECRETOS, useConfigPanel, type Tenant, type EventoAuditoria } from './api';
 import { Button, Card, EstadoBadge, Field, Input, Select, Textarea, Aviso, Confirmar } from './ui';
 import { fecha, lista, toast } from './formato';
 import { ir } from './nav';
@@ -228,13 +228,24 @@ function General({ t, guardar }: Props) {
   const cfg = useConfigPanel();
   const [nombre, setNombre] = useState(t.nombre);
   const [plan, setPlan] = useState<string>(t.plan);
+  const [producto, setProducto] = useState<string>(t.producto || 'crm');
   const [rubro, setRubro] = useState<string>(t.rubro || 'concesionaria');
+  const cambiaProducto = producto !== (t.producto || 'crm');
+  const elegirProducto = (p: string) => {
+    setProducto(p);
+    // El plan acompaña al producto: Atiendex usa los planes atx_*; los otros, el de su nombre.
+    if (p === 'atiendex' && !plan.startsWith('atx_')) setPlan('atx_solo');
+    if (p !== 'atiendex' && plan.startsWith('atx_')) setPlan(p);
+  };
   const [dominios, setDominios] = useState(t.dominios.join(', '));
   return (
     <Card titulo="General">
       <div className="grid gap-4 sm:grid-cols-2 max-w-3xl">
         <Field label="Nombre (interno)"><Input value={nombre} onChange={(e) => setNombre(e.target.value)} /></Field>
-        <Field label="Plan"><Select value={plan} onChange={(e) => setPlan(e.target.value)}>{PLANES_VENTA.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
+        <Field label="Producto" ayuda={cambiaProducto ? 'Al guardar se ajustan los módulos al producto nuevo (Atiendex: agenda y recepcionista, sin embudo de ventas).' : 'Define qué ve el cliente al entrar.'}>
+          <Select value={producto} onChange={(e) => elegirProducto(e.target.value)}>{Object.entries(PRODUCTOS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
+        </Field>
+        <Field label="Plan"><Select value={plan} onChange={(e) => setPlan(e.target.value)}>{PLANES_VENTA.filter(([k]) => k.startsWith('atx_') === (producto === 'atiendex') || k === plan).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
         <Field label="Rubro" ayuda="Cambiarlo cambia la plantilla base; lo que el cliente personalizó en Configuración se mantiene.">
           <Select value={rubro} onChange={(e) => setRubro(e.target.value)}>
             {(cfg?.rubros || [{ key: rubro, nombre: rubro }]).map((r) => <option key={r.key} value={r.key}>{r.nombre}</option>)}
@@ -242,7 +253,7 @@ function General({ t, guardar }: Props) {
         </Field>
         <div className="sm:col-span-2"><Field label="Dominios propios" ayuda={`Del cliente, separados por coma; cada uno tiene que apuntar al deploy único de Vercel.${t.url ? ` El subdominio ${t.url.replace('https://', '')} funciona sin cargarlo.` : ''}`}><Input value={dominios} onChange={(e) => setDominios(e.target.value)} /></Field></div>
       </div>
-      <Guardar onClick={() => guardar({ nombre, plan, dominios: lista(dominios), ...(rubro !== (t.rubro || 'concesionaria') ? { config: { rubro } } : {}) })} />
+      <Guardar onClick={() => guardar({ nombre, plan, ...(cambiaProducto ? { producto } : {}), dominios: lista(dominios), ...(rubro !== (t.rubro || 'concesionaria') ? { config: { rubro } } : {}) })} />
     </Card>
   );
 }

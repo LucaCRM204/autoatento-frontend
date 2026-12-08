@@ -52,6 +52,20 @@ export default {
         // Color primario: por defecto el acento de PymeAtenta (lo puede pisar
         // branding.color_primario del tenant), ver TenantProvider
         primario: "var(--color-primario)",
+        // Atiendex: colores del tema (variables de .atx en index.css; claro u oscuro)
+        atx: {
+          bg: "var(--atx-bg)",
+          panel: "var(--atx-panel)",
+          panel2: "var(--atx-panel2)",
+          borde: "var(--atx-borde)",
+          texto: "var(--atx-texto)",
+          suave: "var(--atx-suave)",
+          rojo: "var(--atx-rojo)",
+          "rojo-osc": "var(--atx-rojo-osc)",
+          "rojo-claro": "var(--atx-rojo-claro)",
+          ok: "var(--atx-ok)",
+          aviso: "var(--atx-aviso)",
+        },
       },
     },
   },

@@ -27,3 +27,49 @@ body {
 a {
   color: inherit;
 }
+
+/* ===== Atiendex (cuentas de turnos): tema oscuro, rojo #E63946, Outfit + Space Mono =====
+   .atx = tema oscuro (app de Atiendex); .atx.atx-claro = la agenda dentro del CRM (tema claro). */
+.atx {
+  --atx-bg: #0b0b10;
+  --atx-panel: #15151d;
+  --atx-panel2: #1e1e28;
+  --atx-borde: #2c2c38;
+  --atx-texto: #f3f3f6;
+  --atx-suave: #a0a0ae;
+  --atx-rojo: #e63946;
+  --atx-rojo-osc: #b82d38;
+  --atx-rojo-claro: #ff6b6b;
+  --atx-ok: #2ec27e;
+  --atx-aviso: #f5b942;
+  color-scheme: dark;
+  background: var(--atx-bg);
+  color: var(--atx-texto);
+  font-family: "Outfit", ui-sans-serif, system-ui, sans-serif;
+}
+.atx.atx-claro {
+  --atx-bg: #f6f6f8;
+  --atx-panel: #ffffff;
+  --atx-panel2: #f1f1f4;
+  --atx-borde: #dedee5;
+  --atx-texto: #111116;
+  --atx-suave: #5f5f6b;
+  --atx-ok: #12854f;
+  --atx-aviso: #a86a00;
+  color-scheme: light;
+}
+.atx .atx-mono { font-family: "Space Mono", ui-monospace, monospace; }
+.atx .atx-campo {
+  background: var(--atx-panel2);
+  color: var(--atx-texto);
+  border: 1px solid var(--atx-borde);
+  border-radius: 0.6rem;
+  padding: 0.55rem 0.75rem;
+  width: 100%;
+  font: inherit;
+}
+.atx input[type="checkbox"], .atx input[type="radio"] { accent-color: var(--atx-rojo); }
+.atx .atx-campo:focus { outline: 2px solid var(--atx-rojo); outline-offset: 1px; }
+.atx ::placeholder { color: var(--atx-suave); opacity: .8; }
+/* Componentes compartidos con el CRM (WhatsApp, facturación, clave): tarjeta clara adentro del tema oscuro */
+.atx .atx-hoja { background: #fff; color: #0d0e10; border-radius: 1rem; color-scheme: light; font-family: "Geist", ui-sans-serif, system-ui, sans-serif; }

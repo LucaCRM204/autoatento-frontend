@@ -17,6 +17,9 @@ export type DatosE2E = {
   meta: { graph: string; pagina: string; token: string; secreto: string; verificar: string };
   /** Cuenta con el bot de PymeAtenta (sin bot propio) y el bot falso (testing/botFalso.js del backend). */
   wa: { slug: string; id: number; bot: string };
+  /** Cuentas Atiendex: con la demo de barbería y recién creada (asistente de alta). */
+  atx: { slug: string; id: number };
+  atxAlta: { slug: string; id: number };
 };
 
 export const datos = (): DatosE2E => JSON.parse(process.env.E2E_DATOS || '{}');
