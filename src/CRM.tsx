@@ -2095,7 +2095,10 @@ const getDashboardStats = (teamFilter?: string) => {
         );
       }
       
-      setLeads((prev) => [mapped, ...prev]);
+      // El aviso en tiempo real (lead:created) puede llegar antes que esta respuesta: si ya está, se actualiza en vez de duplicarlo
+      setLeads((prev) => (prev.some((l) => l.id === mapped.id)
+        ? prev.map((l) => (l.id === mapped.id ? { ...l, ...mapped } : l))
+        : [mapped, ...prev]));
       setShowNewLeadModal(false);
 
       const limpiar = (id: string) => { const el = document.getElementById(id) as HTMLInputElement | null; if (el) { if (el.type === 'checkbox') el.checked = false; else el.value = ''; } };
