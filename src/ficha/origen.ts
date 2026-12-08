@@ -2,6 +2,9 @@
 export type Origen = {
   canal: string;
   canal_label: string;
+  /** Canal de marketing (google-ads, meta-ads, instagram...) y su etiqueta; null si no se sabe. */
+  canal_ref: string | null;
+  canal_ref_label: string | null;
   guardado: boolean;
   tiene_anuncio: boolean;
   imagen: boolean;

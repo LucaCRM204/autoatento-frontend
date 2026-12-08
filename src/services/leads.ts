@@ -16,6 +16,8 @@ export type Lead = {
   assigned_to?: number | null;
   notas?: string;
   fuente?: string;
+  /** Canal de marketing (google-ads, meta-ads, instagram...); null si no se sabe. */
+  canal_ref?: string | null;
   etiqueta?: string | null;
   campos?: unknown;
   atender_humano?: number | boolean;

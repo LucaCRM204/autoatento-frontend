@@ -49,6 +49,7 @@ import { prefijoTenant, rutaInterna, irA } from "./tenant/rutas";
 import FichaLead from "./ficha/FichaLead";
 import Dialogo from "./ui/Dialogo";
 import ReportePublicidad from "./components/ReportePublicidad";
+import { opcionesCanal, SIN_CANAL } from "./ficha/canales";
 import { avisar, confirmar, mensajeDeError, estadoHttp } from "./ui/avisos";
 import { telefonoInternacional } from "./utils/telefono";
 import { diaLocal, mesLocal } from "./utils/fechas";
@@ -173,6 +174,8 @@ type LeadRow = {
   vendedor: number | null;
   notas?: string;
   fuente: keyof typeof fuentes | string;
+  /** Canal de marketing (leads.canal_ref): google-ads, meta-ads, instagram... */
+  canal?: string | null;
   historial?: Array<{
     estado: string;
     timestamp: string;
@@ -213,6 +216,7 @@ function leadDesdeApi(L: Lead | LeadSocket): LeadRow {
     vendedor: l.assigned_to ?? l.vendedor ?? null,
     notas: l.notas || "",
     fuente: (l.fuente || "otro") as LeadRow["fuente"],
+    canal: l.canal_ref ?? null,
     etiqueta: l.etiqueta ?? null,
     atender: Number(l.atender_humano) === 1 ? { motivo: l.atender_motivo ?? null, desde: l.atender_desde ?? null } : null,
     campos: parseCampos(l.campos),
@@ -335,6 +339,7 @@ export default function CRM() {
   const [selectedSupervisorFilter, setSelectedSupervisorFilter] = useState<string>("");
   const [selectedDayFilter, setSelectedDayFilter] = useState<string>("");
   const [selectedFuenteFilter, setSelectedFuenteFilter] = useState<string>("");
+  const [selectedCanalFilter, setSelectedCanalFilter] = useState<string>("");
   const [showFilters, setShowFilters] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState<string>("");
   const [selectedYear, setSelectedYear] = useState<string>(new Date().getFullYear().toString());
@@ -760,6 +765,7 @@ const plantillasWhatsApp: Record<string, { nombre: string; emoji: string; planti
         estado: selectedEstadoFilter && selectedEstadoFilter !== PARA_ATENDER ? selectedEstadoFilter : undefined,
         ...(selectedEstadoFilter === PARA_ATENDER ? { para_atender: 1 } : {}),
         fuente: selectedFuenteFilter || undefined,
+        canal: selectedCanalFilter || undefined,
         vendedor: selectedVendedorFilter === 0 ? "sin" : selectedVendedorFilter ?? undefined,
         equipo: equipo ? Number(equipo) : undefined,
         ...rango,
@@ -999,6 +1005,9 @@ const getFilteredAndSearchedLeads = () => {
     if (selectedFuenteFilter) {
       filteredLeads = filteredLeads.filter((l) => l.fuente === selectedFuenteFilter);
     }
+    if (selectedCanalFilter) {
+      filteredLeads = filteredLeads.filter((l) => (selectedCanalFilter === SIN_CANAL ? !l.canal : l.canal === selectedCanalFilter));
+    }
     if (searchText && searchText.trim()) {
       const searchLower = String(searchText).toLowerCase().trim();
       filteredLeads = filteredLeads.filter((l) => {
@@ -1095,6 +1104,7 @@ const getPaginatedLeads = () => {
   setSelectedVendedorFilter(null);
   setSelectedEstadoFilter("");
   setSelectedFuenteFilter("");
+  setSelectedCanalFilter("");
   setSelectedGerenteFilter("");
   setSelectedSupervisorFilter("");
   setSelectedDayFilter("");
@@ -1105,13 +1115,14 @@ const getPaginatedLeads = () => {
 // Resetear página cuando cambian los filtros
 useEffect(() => {
   setCurrentPage(1);
-}, [searchText, selectedVendedorFilter, selectedEstadoFilter, selectedFuenteFilter, selectedMonth, selectedYear, selectedGerenteFilter, selectedSupervisorFilter, selectedDayFilter]);
+}, [searchText, selectedVendedorFilter, selectedEstadoFilter, selectedFuenteFilter, selectedCanalFilter, selectedMonth, selectedYear, selectedGerenteFilter, selectedSupervisorFilter, selectedDayFilter]);
   const getActiveFiltersCount = () => {
     let count = 0;
     if (searchText.trim()) count++;
     if (selectedVendedorFilter !== null) count++;
     if (selectedEstadoFilter) count++;
     if (selectedFuenteFilter) count++;
+    if (selectedCanalFilter) count++;
     if (selectedGerenteFilter) count++;
     if (selectedSupervisorFilter) count++;
     if (selectedMonth) count++;
@@ -3608,7 +3619,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
       {/* Panel de filtros expandible */}
       {showFilters && (
         <div className="mt-4 pt-4 border-t border-gray-200">
-          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">
             {/* Filtro por gerente - solo owner/director */}
             {currentUser && ['owner', 'director', 'dueño'].includes(currentUser.role) && (
             <div>
@@ -3717,6 +3728,23 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                 {Object.entries(fuentes).map(([key, fuente]) => (
                   <option key={key} value={key}>{fuente.icon} {fuente.label}</option>
                 ))}
+              </select>
+            </div>
+
+            {/* Filtro por canal de marketing (Google Ads, Meta Ads, Instagram...) */}
+            <div>
+              <label htmlFor="filtro-canal" className="block text-xs font-medium text-gray-700 mb-1">Canal</label>
+              <select
+                id="filtro-canal"
+                value={selectedCanalFilter}
+                onChange={(e) => setSelectedCanalFilter(e.target.value)}
+                className="w-full px-2 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm"
+              >
+                <option value="">Todos</option>
+                {opcionesCanal(leads.map((l) => l.canal)).map(([key, label]) => (
+                  <option key={key} value={key}>{label}</option>
+                ))}
+                <option value={SIN_CANAL}>Sin dato</option>
               </select>
             </div>
 
@@ -3954,7 +3982,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                 return (
                   <tr>
                     <td colSpan={9} className="px-4 py-8 text-center text-gray-500">
-                      {searchText.trim() || selectedVendedorFilter !== null || selectedEstadoFilter || selectedFuenteFilter
+                      {searchText.trim() || selectedVendedorFilter !== null || selectedEstadoFilter || selectedFuenteFilter || selectedCanalFilter
                         ? "No se encontraron leads que coincidan con los filtros aplicados"
                         : "No hay leads para mostrar"}
                     </td>

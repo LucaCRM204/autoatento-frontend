@@ -10,6 +10,8 @@ export const ROLES_EXPORTAN = ["owner", "director", "gerente", "supervisor"];
 export interface FiltrosExport {
   estado?: string;
   fuente?: string;
+  /** Canal de marketing, o "sin" para los que no tienen. */
+  canal?: string;
   etiqueta?: string;
   vendedor?: number | "sin";
   equipo?: number;

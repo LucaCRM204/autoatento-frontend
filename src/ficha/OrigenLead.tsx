@@ -1,7 +1,7 @@
 /**
  * "De dónde vino": canal del lead y, si vino de un anuncio de Meta, la
  * publicación (imagen o video, título, texto, campaña, conjunto y anuncio)
- * más los UTM de los formularios web.
+ * más los UTM de los formularios web y el canal de marketing (Google Ads, Instagram...).
  * La imagen es la copia que guardó el CRM al recibir el lead (las de Meta vencen).
  */
 import { useEffect, useState } from 'react';
@@ -49,13 +49,20 @@ function ImagenAnuncio({ leadId, video, linkVideo }: { leadId: number; video: bo
 
 export default function OrigenLead({ leadId, origen }: { leadId: number; origen: Origen }) {
   const o = origen;
-  const utm = [o.utm_source, o.utm_medium, o.utm_campaign, o.utm_content, o.utm_term, o.fbclid, o.gclid].some(Boolean);
+  const utm = [o.utm_source, o.utm_medium, o.utm_campaign, o.utm_content, o.utm_term, o.fbclid, o.gclid, o.referrer, o.landing_url].some(Boolean);
   const video = o.media_type === 'video';
   return (
     <section aria-labelledby="titulo-origen" className="rounded-xl border border-gray-200 bg-white p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 id="titulo-origen" className="flex items-center gap-2 font-semibold text-gray-800"><Megaphone size={18} /> De dónde vino</h3>
-        <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-800">{o.canal_label}</span>
+        <div className="flex flex-wrap gap-1.5">
+          {o.canal_ref && (
+            <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800" title="Canal de marketing">
+              Canal: {o.canal_ref_label || o.canal_ref}
+            </span>
+          )}
+          <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-800" title="Por dónde entró">{o.canal_label}</span>
+        </div>
       </div>
 
       {o.tiene_anuncio ? (
@@ -96,6 +103,7 @@ export default function OrigenLead({ leadId, origen }: { leadId: number; origen:
             <Fila k="utm_term" v={o.utm_term} />
             <Fila k="fbclid" v={o.fbclid} />
             <Fila k="gclid" v={o.gclid} />
+            <Fila k="Vino de" v={o.referrer} />
             <Fila k="Página" v={o.landing_url} />
           </dl>
         </div>

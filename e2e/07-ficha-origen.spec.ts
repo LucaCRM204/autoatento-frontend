@@ -3,6 +3,7 @@
  *  - anuncio de Meta que abre WhatsApp (externalAdReply de Baileys), con la imagen copiada
  *  - formulario de Meta por el webhook leadgen firmado (Graph API falsa del backend)
  *  - formulario web con UTM
+ *  - formulario de la página con canal: ficha, filtro de la lista y tablero por canal
  *  - la ficha en un celular de 390 px (pestañas, sin desbordes)
  */
 import crypto from 'node:crypto';
@@ -196,5 +197,48 @@ test.describe.serial('ficha del lead y de dónde vino', () => {
     for (const v of ['google', 'cpc', 'busqueda-marca', 'banner-a', 'pulse cuotas', `gclid-${RUN}`]) {
       await expect(origen).toContainText(v);
     }
+    await expect(origen).toContainText('Canal: Google Ads'); // deducido del gclid, como lo haría la página
+  });
+
+  test('formulario de la página con canal: la ficha lo muestra, la lista filtra por canal y el tablero cuenta por canal', async ({ page }) => {
+    const d = datos();
+    const nombre = `Irene Insta ${RUN}`;
+    const r = await page.request.post(`${d.api}/public/leads/${d.slug}`, {
+      headers: { 'X-Forwarded-For': `10.78.${Number(RUN.slice(-3)) % 250}.9`, Origin: URL_CRM() },
+      data: {
+        nombre, negocio: 'Estética Irene', telefono: '1155591234', necesidad: 'Turnos por WhatsApp', origen: 'landing',
+        canal: 'instagram', utm_source: 'instagram', utm_medium: 'social', utm_campaign: `reels-${RUN}`, referrer: 'l.instagram.com', pagina_entrada: '/precios',
+      },
+    });
+    expect(r.status()).toBe(201);
+
+    await loginRol(page, 'owner');
+    const origen = await abrirDesdeLista(page, nombre);
+    await expect(origen).toContainText('Canal: Instagram');
+    await expect(origen).toContainText('Formulario web');
+    await expect(origen).toContainText(`reels-${RUN}`);
+    await expect(origen).toContainText('l.instagram.com');
+    await expect(origen).toContainText('/precios');
+
+    // Lista: filtro Canal
+    await page.getByRole('button', { name: 'Volver a la lista' }).click();
+    await irA(page, 'Leads');
+    await page.getByRole('button', { name: 'Filtros' }).click();
+    await page.getByLabel('Canal').selectOption('instagram');
+    await expect(page.getByRole('row').filter({ hasText: nombre })).toBeVisible();
+    await expect(page.getByRole('row').filter({ hasText: NOMBRE_WEB })).toHaveCount(0);
+    await page.getByLabel('Canal').selectOption('google-ads');
+    await expect(page.getByRole('row').filter({ hasText: NOMBRE_WEB })).toBeVisible();
+    await expect(page.getByRole('row').filter({ hasText: nombre })).toHaveCount(0);
+
+    // Tablero: por canal, y el canal filtra las campañas
+    await irA(page, 'Dashboard');
+    const publicidad = page.getByRole('region', { name: 'Publicidad' });
+    const porCanal = publicidad.locator('div', { has: page.getByRole('heading', { name: 'Por canal' }) }).last();
+    await expect(porCanal.getByRole('row').filter({ hasText: 'Instagram' })).toBeVisible();
+    await expect(porCanal.getByRole('row').filter({ hasText: 'Google Ads' })).toBeVisible();
+    await publicidad.getByLabel('Campañas y anuncios del canal').selectOption('instagram');
+    await expect(publicidad).toContainText(`reels-${RUN}`);
+    await expect(publicidad).not.toContainText('busqueda-marca');
   });
 });
