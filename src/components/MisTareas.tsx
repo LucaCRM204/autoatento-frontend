@@ -16,6 +16,7 @@
  */
 import { useMemo, useState } from 'react';
 import { linkWhatsApp } from "../utils/telefono";
+import { clicEnFila, FILA_CLICABLE, NOMBRE_LINK } from './filaLead';
 import { Phone, MessageCircle, FileText, Calendar, Check, Clock, User } from 'lucide-react';
 
 type Lead = {
@@ -51,6 +52,8 @@ type Props<L extends Lead> = {
   onCompletarRecordatorio: (leadId: number, recordatorioId: number) => void;
   onAbrirNotas: (lead: L) => void;
   onAbrirHistorial: (lead: L) => void;
+  /** Abre la ficha del lead (clic en el nombre o en la tarjeta). */
+  onAbrirFicha?: (leadId: number) => void;
 };
 
 const TIPOS: Record<string, string> = {
@@ -82,6 +85,7 @@ export default function MisTareas<L extends Lead>({
   onCompletarRecordatorio,
   onAbrirNotas,
   onAbrirHistorial,
+  onAbrirFicha,
 }: Props<L>) {
   const esVendedor = currentUser?.role === 'vendedor';
   const [prioridad, setPrioridad] = useState<'todas' | 'alta' | 'media' | 'baja'>('todas');
@@ -163,7 +167,11 @@ export default function MisTareas<L extends Lead>({
               const estado = lead ? estados[lead.estado] : null;
               const puedeCompletar = t.manual || t.recordatorioId;
               return (
-                <li key={`${t.manual ? 'm' : t.recordatorioId ? 'r' : 'a'}-${t.id}`} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between">
+                <li
+                  key={`${t.manual ? 'm' : t.recordatorioId ? 'r' : 'a'}-${t.id}`}
+                  onClick={lead && onAbrirFicha ? (e) => clicEnFila(e, () => onAbrirFicha(lead.id)) : undefined}
+                  className={`flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between ${lead && onAbrirFicha ? `${FILA_CLICABLE} hover:bg-gray-50` : ''}`}
+                >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span className={`rounded-full px-2 py-0.5 font-medium ${t.prioridad === 'alta' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}`}>
@@ -184,7 +192,9 @@ export default function MisTareas<L extends Lead>({
                     <p className="mt-1.5 text-sm font-medium text-gray-900">{t.descripcion}</p>
                     {lead && (
                       <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-gray-500">
-                        <span className="text-gray-700">{lead.nombre}</span>
+                        {onAbrirFicha
+                          ? <button type="button" onClick={() => onAbrirFicha(lead.id)} className={NOMBRE_LINK}>{lead.nombre}</button>
+                          : <span className="text-gray-700">{lead.nombre}</span>}
                         {lead.modelo && <span>· {lead.modelo}</span>}
                         {estado && (
                           <span className={`rounded px-1.5 py-0.5 text-xs text-white ${estado.color}`}>{estado.label}</span>

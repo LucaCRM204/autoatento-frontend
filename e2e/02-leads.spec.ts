@@ -20,7 +20,7 @@ test.describe.serial('leads', () => {
     await expect(fila).toBeVisible();
 
     // Editar las observaciones y que queden guardadas
-    await fila.getByTitle('Ver/Editar observaciones').click();
+    await fila.getByRole('button', { name: 'Ver o editar observaciones' }).click();
     await page.locator('#observaciones-textarea').fill('Quiere financiar en 12 cuotas');
     await page.getByRole('button', { name: 'Guardar Observaciones' }).click();
     await expect(page.locator('#observaciones-textarea')).toHaveCount(0);
@@ -30,9 +30,9 @@ test.describe.serial('leads', () => {
 
     // Reasignar a mano: primero sin asignar, después a Valeria
     for (const destino of ['Sin asignar', 'Valeria Vendedora']) {
-      await fila.getByTitle('Reasignar lead').click();
+      await fila.getByRole('button', { name: 'Reasignar lead' }).click();
       await page.getByText(destino, { exact: true }).last().click();
-      await page.getByRole('button', { name: 'Reasignar Lead' }).click();
+      await page.getByRole('button', { name: 'Reasignar Lead', exact: true }).click();
       await expect(fila).toContainText(destino);
     }
 
@@ -46,7 +46,7 @@ test.describe.serial('leads', () => {
     const otra = page.getByRole('row').filter({ hasText: NOMBRE });
     await expect(otra).toContainText('Valeria Vendedora');
     await expect(otra.getByRole('combobox').first()).toHaveValue('interesado');
-    await otra.getByTitle('Ver/Editar observaciones').click();
+    await otra.getByRole('button', { name: 'Ver o editar observaciones' }).click();
     await expect(page.locator('#observaciones-textarea')).toHaveValue(/12 cuotas/);
   });
 

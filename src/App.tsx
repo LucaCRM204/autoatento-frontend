@@ -11,6 +11,7 @@ import { TenantProvider } from "./tenant/TenantContext";
 import { rutaInterna } from "./tenant/rutas";
 import Restablecer from "./components/Restablecer";
 import Vincular from "./components/Vincular";
+import TooltipGlobal from "./components/TooltipGlobal";
 import { useTenant } from "./tenant/useTenant";
 import { soloAtiendex } from "./atiendex/api";
 
@@ -29,12 +30,14 @@ export default function App() {
     return (
       <Suspense fallback={<div className="min-h-screen bg-slate-50" />}>
         <SuperAdminApp />
+        <TooltipGlobal />
       </Suspense>
     );
   }
   return (
     <TenantProvider>
       {rutaInterna().startsWith("/restablecer") ? <Restablecer /> : rutaInterna().startsWith("/vincular") ? <Vincular /> : <Principal />}
+      <TooltipGlobal />
     </TenantProvider>
   );
 }
