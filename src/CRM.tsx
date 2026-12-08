@@ -45,6 +45,10 @@ import WhatsAppAdmin, { MODELOS_FIAT } from "./components/WhatsAppAdmin";
 import Configuracion from "./components/Configuracion";
 import Ranking from "./components/Ranking";
 import WhatsAppEstado from "./components/WhatsAppEstado";
+import WhatsAppConexion from "./components/WhatsAppConexion";
+import CambiarClave from "./components/CambiarClave";
+import AccesosUsuario, { EstadoAcceso, type UsuarioAcceso } from "./components/AccesosUsuario";
+import { fechaHora } from "./components/accesosFormato";
 import { prefijoTenant, rutaInterna, irA } from "./tenant/rutas";
 import FichaLead from "./ficha/FichaLead";
 import Dialogo from "./ui/Dialogo";
@@ -79,7 +83,7 @@ import WhatsAppPanel from './components/WhatsAppPanel';
 import LeadDistribution from './components/DistribucionLeads';
 import AgentInbox from './components/AgentInbox';
 import MisTareas from './components/MisTareas';
-import { mostrarLinkCopiable, AYUDA_INVITACION, AYUDA_RECUPERACION } from './components/mostrarLink';
+import { mostrarLinkCopiable, AYUDA_INVITACION } from './components/mostrarLink';
 import {
   listMetas,
   createMeta as apiCreateMeta,
@@ -243,7 +247,7 @@ type Alert = {
 };
 /** Alerta tal como la devuelve GET /api/alertas. */
 type AlertaApi = { id: number; user_id: number; type: string; message: string; timestamp: string; is_read: number | boolean; lead_nombre?: string | null; lead_id?: number | null };
-type Seccion = "dashboard" | "leads" | "calendar" | "ranking" | "users" | "alerts" | "team" | "tareas" | "analytics" | "metas" | "asignar_tareas" | "whatsapp" | "whatsapp_admin" | "agente" | "configuracion" | "facturacion";
+type Seccion = "dashboard" | "leads" | "calendar" | "ranking" | "users" | "alerts" | "team" | "tareas" | "analytics" | "metas" | "asignar_tareas" | "whatsapp" | "whatsapp_admin" | "whatsapp_conexion" | "agente" | "configuracion" | "facturacion";
 /** Cambio del historial de un lead (GET /leads/:id/historial). */
 type HistorialEntrada = { action: string; field_name?: string | null; old_value?: string | null; new_value?: string | null; created_at: string; user_name?: string | null };
 type NotaApi = { id: number; lead_id?: number; leadId?: number; texto: string; usuario?: string; user_id?: number; userId?: number; timestamp: string };
@@ -328,6 +332,13 @@ export default function CRM() {
   const [errorCarga, setErrorCarga] = useState("");
   // Mientras llegan usuarios y leads no se muestran listas vacías ni contadores en 0
   const [cargandoDatos, setCargandoDatos] = useState(false);
+  // Contraseña provisoria o pedido de cambio: hasta elegir otra, el CRM solo muestra esa pantalla
+  const [cambioObligado, setCambioObligado] = useState(false);
+  useEffect(() => {
+    const on = () => setCambioObligado(true);
+    window.addEventListener("pymeatenta:cambiar-clave", on);
+    return () => window.removeEventListener("pymeatenta:cambiar-clave", on);
+  }, []);
   const [selectedEstado, setSelectedEstado] = useState<string | null>(null);
   const [selectedTeam, setSelectedTeam] = useState<string>("todos");
 
@@ -533,6 +544,10 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
       setIsAuthenticated(true);
       setLoginError("");
       setErrorCarga("");
+      if (r.data.debe_cambiar_clave) {
+        setCambioObligado(true);
+        return;
+      }
       await cargarDatos(u);
     } else {
       throw new Error("Respuesta inválida del servidor");
@@ -572,6 +587,7 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
     } catch (err) {
       setCargandoDatos(false);
       if (estadoHttp(err) === 401) return; // el interceptor ya cerró la sesión
+      if ((err as { response?: { data?: { codigo?: string } } })?.response?.data?.codigo === "debe_cambiar_clave") return setCambioObligado(true);
       setErrorCarga(mensajeDeError(err, "No se pudieron cargar tus datos. Revisá la conexión y tocá Reintentar."));
     }
   };
@@ -2557,6 +2573,32 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
     );
   }
 
+  if (cambioObligado && currentUser) {
+    const salir = async () => {
+      try { await api.post("/auth/logout"); } catch { /* sin conexión: se cierra igual acá */ }
+      localStorage.clear();
+      sessionStorage.clear();
+      window.location.reload();
+    };
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4 bg-fondo">
+        <div className="bg-white rounded-2xl border border-borde shadow-sm p-8 w-full max-w-md">
+          <div className="flex items-center gap-3 mb-6">
+            <BrandMark tenant={tenant} size={40} />
+            <div><div className="font-semibold text-gray-900">{nombreMarca}</div><div className="text-xs text-gray-500">{currentUser.email}</div></div>
+          </div>
+          <CambiarClave obligatorio onSalir={salir} onListo={(tk) => {
+            localStorage.setItem("token", tk);
+            api.defaults.headers.common["Authorization"] = `Bearer ${tk}`;
+            setCambioObligado(false);
+            avisar("Listo, contraseña cambiada", "ok");
+            cargarDatos(currentUser);
+          }} />
+        </div>
+      </div>
+    );
+  }
+
   // ===== UI autenticada =====
   return (
     <div className="min-h-screen bg-gray-100 md:flex">
@@ -2616,7 +2658,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
           </div>
           {(modulo("whatsapp_bot") || modulo("chat_whatsapp")) && (
             <WhatsAppEstado
-              onAbrir={!!WHATSAPP_BOT_URL && modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual)) ? () => { setActiveSection("whatsapp_admin"); setMenuAbierto(false); } : undefined}
+              onAbrir={modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual)) ? () => { setActiveSection(WHATSAPP_BOT_URL ? "whatsapp_admin" : "whatsapp_conexion"); setMenuAbierto(false); } : undefined}
             />
           )}
         </div>
@@ -2656,6 +2698,9 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
       : []),
     ...(!!WHATSAPP_BOT_URL && modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual))
       ? [{ key: "whatsapp_admin", label: "WhatsApp Admin", Icon: MessageCircle }]
+      : []),
+    ...(!WHATSAPP_BOT_URL && modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual))
+      ? [{ key: "whatsapp_conexion", label: "WhatsApp", Icon: MessageCircle }]
       : []),
     ...(modulo("agente_ia") && (isOwner() || ["director", "gerente"].includes(rolActual))
       ? [{ key: "agente", label: "Agente IA", Icon: Bot }]
@@ -5713,6 +5758,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                                 >
                                   {user.active ? "Activo" : "Inactivo"}
                                 </span>
+                                <EstadoAcceso u={{ ...(user as UsuarioAcceso), active: true }} />
                                 {user.role === "vendedor" && !Number(user.active) && (
                                   <button
                                     onClick={async () => {
@@ -5737,6 +5783,9 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                                 <div className="text-xs text-orange-600 mt-1">
                                   No recibe leads nuevos
                                 </div>
+                              )}
+                              {"ultimo_ingreso" in user && (
+                                <div className="text-xs text-gray-500 mt-1">Último ingreso: {fechaHora((user as UsuarioAcceso).ultimo_ingreso)}</div>
                               )}
                             </td>
                             <td className="px-4 py-4">
@@ -5791,6 +5840,9 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
           </div>
         )}
     {/* WhatsApp Admin */}
+{activeSection === "whatsapp_conexion" && !WHATSAPP_BOT_URL && modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual)) && (
+  <WhatsAppConexion />
+)}
 {activeSection === "whatsapp_admin" && !!WHATSAPP_BOT_URL && modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual)) && (
   <div className="space-y-6">
     <WhatsAppAdmin
@@ -7586,21 +7638,34 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                       Mandarle un link para elegir contraseña
                     </button>
                   )}
-                  {editingUser && (
-                    <button type="button" className="text-xs text-blue-600 hover:underline mt-1 ml-3"
-                      onClick={async () => {
-                        try {
-                          const { data } = await api.post(`/users/${editingUser.id}/recuperar`);
-                          if (!data.enviada && data.link) mostrarLinkCopiable({ titulo: 'Recuperar contraseña', mensaje: `No pudimos mandarle el email a ${editingUser.email}. Pasale este link para que elija una contraseña nueva:`, link: data.link, ayuda: AYUDA_RECUPERACION });
-                          else avisar(data.enviada ? `Le mandamos a ${editingUser.email} un link para recuperar su contraseña.` : 'No se pudo mandar el email.');
-                        } catch (e) {
-                          avisar(mensajeDeError(e, 'No se pudo generar el link'));
-                        }
-                      }}>
-                      Link para recuperar contraseña
-                    </button>
-                  )}
                 </div>
+                {editingUser && (
+                  <div className="rounded-lg border border-gray-200 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-medium text-gray-700">Accesos</p>
+                      <EstadoAcceso u={editingUser as UsuarioAcceso} />
+                    </div>
+                    <p className="text-xs text-gray-500">
+                      Las contraseñas no se ven nunca. Si no puede entrar, mandale un link (sirve una vez, vence en 24 h).
+                      {"ultimo_ingreso" in editingUser ? ` Último ingreso: ${fechaHora((editingUser as UsuarioAcceso).ultimo_ingreso)}.` : ""}
+                    </p>
+                    <AccesosUsuario
+                      u={editingUser as UsuarioAcceso}
+                      propio={editingUser.id === currentUser?.id}
+                      llamar={async (sufijo, body, metodo = "post") => (await api[metodo](`/users/${editingUser.id}${sufijo}`, body || {})).data}
+                      avisar={(m, tipo) => avisar(m, tipo === "error" ? "error" : "ok")}
+                      onCambio={(nu) => {
+                        if (editingUser.id === currentUser?.id && !nu) return;
+                        listUsers().then((uu) => {
+                          setUsers(uu || []);
+                          const fresco = (uu || []).find((x) => x.id === editingUser.id);
+                          if (fresco) setEditingUser(fresco);
+                        }).catch(() => {});
+                      }}
+                      compacto
+                    />
+                  </div>
+                )}
                 <div>
                   <label htmlFor="u-role" className="block text-sm font-medium text-gray-700 mb-1">
                     Rol

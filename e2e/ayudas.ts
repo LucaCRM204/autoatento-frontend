@@ -15,6 +15,8 @@ export type DatosE2E = {
   mailArchivo: string;
   /** Graph API de Meta falsa (testing/graphFalsa.js del backend) y los datos de la app de prueba. */
   meta: { graph: string; pagina: string; token: string; secreto: string; verificar: string };
+  /** Cuenta con el bot de PymeAtenta (sin bot propio) y el bot falso (testing/botFalso.js del backend). */
+  wa: { slug: string; id: number; bot: string };
 };
 
 export const datos = (): DatosE2E => JSON.parse(process.env.E2E_DATOS || '{}');

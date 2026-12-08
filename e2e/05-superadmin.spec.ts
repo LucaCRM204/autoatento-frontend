@@ -56,4 +56,26 @@ test.describe.serial('panel superadmin', () => {
     await page.getByRole('link', { name: 'Errores' }).or(page.getByRole('button', { name: 'Errores' })).first().click();
     await expect(page.getByText('Error de prueba E2E en el navegador').first()).toBeVisible();
   });
+
+  test('Usuarios de una cuenta: estado, último ingreso y link de contraseña; Mi cuenta', async ({ page }) => {
+    const { tenantId } = datos();
+    await entrarPanel(page);
+    await page.goto(`${URL_CRM()}/superadmin/t/${tenantId}/usuarios`);
+    await expect(page.getByRole('heading', { name: /Usuarios \(\d+\)/ })).toBeVisible();
+    const owner = page.getByRole('listitem').filter({ hasText: 'owner@test.local' });
+    await expect(owner.getByText(/Último ingreso:/)).toBeVisible();
+    await owner.getByRole('button', { name: 'Link de contraseña' }).click();
+    await page.getByRole('button', { name: 'Generar link para copiar' }).click();
+    await expect(page.getByRole('textbox', { name: 'Link', exact: true })).toHaveValue(/\/restablecer\?token=/);
+    await page.getByRole('button', { name: 'Listo' }).click();
+
+    // Mi cuenta: el formulario para cambiar la contraseña del panel
+    await page.getByRole('button', { name: /Mi cuenta/ }).first().click();
+    await expect(page.getByRole('heading', { name: 'Cambiar mi contraseña' })).toBeVisible();
+    await page.getByLabel('Contraseña actual').fill('mala-mala-mala');
+    await page.getByLabel('Contraseña nueva').fill('una-clave-larga-1');
+    await page.getByLabel('Repetila').fill('una-clave-larga-1');
+    await page.getByRole('button', { name: 'Cambiar contraseña' }).click();
+    await expect(page.getByText('La contraseña actual no es correcta')).toBeVisible();
+  });
 });

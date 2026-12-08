@@ -64,7 +64,8 @@ test.describe.serial('ficha del lead y de dónde vino', () => {
     // Se reasigna al vendedor que no lo tiene (el reparto automático ya le dio uno)
     const vendedor = page.getByLabel('Vendedor', { exact: true });
     const actual = await vendedor.locator('option:checked').textContent();
-    const destino = actual === 'Valeria Vendedora' ? 'Víctor Vendedor' : 'Valeria Vendedora';
+    // Cualquier otro vendedor activo (las pruebas anteriores dan de alta y de baja usuarios)
+    const destino = (await vendedor.locator('option').allTextContents()).find((o) => o !== actual && o !== 'Sin asignar')!;
     await vendedor.selectOption({ label: destino });
     await expect(page.getByText(`Reasignado a ${destino}`).first()).toBeVisible();
 

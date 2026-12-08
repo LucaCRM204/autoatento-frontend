@@ -9,12 +9,13 @@ import TenantIA from './TenantIA';
 import ConectarMeta from './ConectarMeta';
 import ConectarWhatsApp from './ConectarWhatsApp';
 import TenantFacturacion from './TenantFacturacion';
+import TenantUsuarios from './TenantUsuarios';
 import { PLANES_VENTA } from './AltaTenant';
 import { API_BASE } from '../tenant/store';
 import { mostrarLinkCopiable, AYUDA_INVITACION } from '../components/mostrarLink';
 
 const TABS = [
-  ['resumen', 'Resumen'], ['general', 'General'], ['branding', 'Branding'], ['modulos', 'Módulos'], ['ia', 'IA'],
+  ['resumen', 'Resumen'], ['usuarios', 'Usuarios'], ['general', 'General'], ['branding', 'Branding'], ['modulos', 'Módulos'], ['ia', 'IA'],
   ['config', 'Configuración'], ['whatsapp', 'WhatsApp'], ['facturacion', 'Facturación'], ['meta', 'Meta'], ['secretos', 'Secretos'], ['base', 'Base y migraciones'], ['uso', 'Uso'], ['auditoria', 'Auditoría'],
 ] as const;
 
@@ -68,6 +69,7 @@ export default function TenantDetalle({ id, tab = 'resumen' }: { id: number; tab
       </nav>
 
       {activo === 'resumen' && <Resumen t={t} recargar={cargar} />}
+      {activo === 'usuarios' && <TenantUsuarios t={t} />}
       {activo === 'general' && <General t={t} guardar={guardar} />}
       {activo === 'branding' && <Branding t={t} guardar={guardar} />}
       {activo === 'modulos' && <Modulos t={t} guardar={guardar} />}
@@ -144,7 +146,9 @@ function Resumen({ t, recargar }: { t: Tenant; recargar: () => void }) {
           <ul className="space-y-1 text-xs font-mono break-all text-slate-700">{webhooks.map((w) => <li key={w}>{w}</li>)}</ul>
           <p className="text-xs text-slate-500 mt-2">Con el header <code>x-api-key</code> de la pestaña Secretos.</p>
         </Card>
-        <Usuarios t={t} />
+        <Card titulo="Usuarios" accion={<Button variante="secundario" onClick={() => ir(`/t/${t.id}/usuarios`)}>Ver usuarios</Button>}>
+          <p className="text-sm text-slate-600">Rol, estado y último ingreso de cada usuario; links para elegir contraseña (copiar o por WhatsApp), bloquear, cerrar sesiones y obligar a cambiar la clave: pestaña <b>Usuarios</b>.</p>
+        </Card>
       </div>
       <Card titulo="Acciones">
         <div className="flex flex-col gap-2">
@@ -175,52 +179,6 @@ function Resumen({ t, recargar }: { t: Tenant; recargar: () => void }) {
 const Dato = ({ l, children }: { l: string; children: ReactNode }) => (
   <div><dt className="text-xs text-slate-500">{l}</dt><dd className="text-slate-900 break-all">{children}</dd></div>
 );
-
-type UsuarioTenant = { id: number; name: string; email: string; role: string; active: number | boolean };
-
-/** Usuarios del cliente, con un link de un solo uso para entrar/recuperar la contraseña (sin depender del email). */
-function Usuarios({ t }: { t: Tenant }) {
-  const [usuarios, setUsuarios] = useState<UsuarioTenant[] | null>(null);
-  const [error, setError] = useState('');
-  const [generando, setGenerando] = useState<number | null>(null);
-  useEffect(() => {
-    sa.get(`/tenants/${t.id}/usuarios`).then((r) => setUsuarios(r.data.usuarios)).catch((e) => setError(errorDe(e)));
-  }, [t.id]);
-  const link = async (u: UsuarioTenant) => {
-    setGenerando(u.id);
-    try {
-      const r = await sa.post(`/tenants/${t.id}/usuarios/${u.id}/link`);
-      mostrarLinkCopiable({ titulo: `Link para ${u.email}`, mensaje: `Pasale este link para que elija una contraseña nueva (sirve una vez, vence en ${r.data.vence_en || '72 horas'}):`, link: r.data.link, ayuda: AYUDA_INVITACION });
-    } catch (e) {
-      toast(errorDe(e), 'error');
-    } finally {
-      setGenerando(null);
-    }
-  };
-  return (
-    <Card titulo="Usuarios">
-      {error && <p className="text-sm text-red-700">{error}</p>}
-      {!usuarios && !error && <p className="text-sm text-slate-500">Cargando…</p>}
-      {usuarios && !usuarios.length && <p className="text-sm text-slate-500">Todavía no hay usuarios. Usá "Invitar usuario".</p>}
-      {usuarios && usuarios.length > 0 && (
-        <ul className="divide-y divide-slate-100">
-          {usuarios.map((u) => (
-            <li key={u.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-sm text-slate-900 truncate">{u.name || u.email}{!u.active && <span className="ml-2 text-xs text-slate-500">(inactivo)</span>}</p>
-                <p className="text-xs text-slate-500 break-all">{u.email} · {u.role}</p>
-              </div>
-              {!!u.active && t.estado === 'activo' && (
-                <Button variante="secundario" onClick={() => link(u)} disabled={generando === u.id}>{generando === u.id ? 'Generando…' : 'Link para entrar'}</Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="text-xs text-slate-500 mt-2">Si alguien olvidó la contraseña o no le llegó la invitación, generá el link y pasáselo por WhatsApp.</p>
-    </Card>
-  );
-}
 
 // ---------- general ----------
 /** Invitar un usuario (ej. el dueño del cliente): recibe un email para elegir su contraseña. */

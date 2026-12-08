@@ -18,10 +18,11 @@ import Avisos from './Avisos';
 import Errores from './Errores';
 import Sistema from './Sistema';
 import BotCasa from './BotCasa';
+import MiCuenta from './MiCuenta';
 import { useAvisosNuevos } from './avisosNuevos';
 
 // ---------- mini router (pushState) ----------
-type Ruta = { vista: 'tenants' } | { vista: 'nuevo' } | { vista: 'tenant'; id: number; tab?: string } | { vista: 'uso' } | { vista: 'auditoria' } | { vista: 'ia' } | { vista: 'cobranzas' } | { vista: 'avisos' } | { vista: 'errores' } | { vista: 'sistema' } | { vista: 'bot' };
+type Ruta = { vista: 'tenants' } | { vista: 'nuevo' } | { vista: 'tenant'; id: number; tab?: string } | { vista: 'uso' } | { vista: 'auditoria' } | { vista: 'ia' } | { vista: 'cobranzas' } | { vista: 'avisos' } | { vista: 'errores' } | { vista: 'sistema' } | { vista: 'bot' } | { vista: 'cuenta' };
 
 function leerRuta(): Ruta {
   const p = window.location.pathname.replace(/^\/superadmin\/?/, '').split('/').filter(Boolean);
@@ -35,6 +36,7 @@ function leerRuta(): Ruta {
   if (p[0] === 'errores') return { vista: 'errores' };
   if (p[0] === 'sistema') return { vista: 'sistema' };
   if (p[0] === 'bot') return { vista: 'bot' };
+  if (p[0] === 'cuenta') return { vista: 'cuenta' };
   return { vista: 'tenants' };
 }
 
@@ -95,7 +97,10 @@ function Panel({ ruta, yo, salir }: { ruta: Ruta; yo: { email: string } | null; 
             <span className="hidden sm:inline text-gray-600 font-normal">· Panel</span>
           </button>
           <div className="flex items-center gap-3 text-sm">
-            <span className="hidden md:inline text-gray-600">{yo?.email}</span>
+            <button onClick={() => ir('/cuenta')} className={`hidden sm:inline hover:text-gray-900 ${ruta.vista === 'cuenta' ? 'text-gray-900 font-medium' : 'text-gray-600'}`} title="Mi cuenta: cambiar mi contraseña">
+              <span className="hidden md:inline">{yo?.email} · </span>Mi cuenta
+            </button>
+            <button onClick={() => ir('/cuenta')} className="sm:hidden text-gray-700" aria-label="Mi cuenta">Mi cuenta</button>
             <button onClick={salir} className="text-gray-700 hover:text-gray-900">Salir</button>
           </div>
         </div>
@@ -122,6 +127,7 @@ function Panel({ ruta, yo, salir }: { ruta: Ruta; yo: { email: string } | null; 
         {ruta.vista === 'errores' && <Errores />}
         {ruta.vista === 'sistema' && <Sistema />}
         {ruta.vista === 'bot' && <BotCasa />}
+        {ruta.vista === 'cuenta' && <MiCuenta email={yo?.email} onToken={(tk) => sesion.set(tk)} />}
       </main>
       <Toasts />
     </div>

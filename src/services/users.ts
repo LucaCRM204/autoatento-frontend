@@ -7,6 +7,11 @@ export type User = {
   role: string;
   reportsTo: number | null;
   active: number | boolean;
+  // Estado de acceso (solo lo reciben dueño, admin y gerentes)
+  telefono?: string | null;
+  bloqueado?: boolean;
+  debe_cambiar_clave?: boolean;
+  ultimo_ingreso?: string | null;
 };
 
 export const listUsers = async (): Promise<User[]> => {

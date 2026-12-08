@@ -1,6 +1,7 @@
 import { test, expect, loginRol, irA, login, datos, ultimoMail, linkLocal } from './ayudas';
 
 const NUEVO = { nombre: 'Nora Nueva', email: 'nora@test.local' };
+const PROV = { nombre: 'Pablo Provisorio', email: 'pablo@test.local' };
 
 test.describe.serial('usuarios', () => {
   test('invitar: el usuario nuevo elige su contraseña desde el email y entra', async ({ page, browser }) => {
@@ -50,5 +51,61 @@ test.describe.serial('usuarios', () => {
     await page.getByRole('button', { name: 'Iniciar Sesión' }).click();
     await expect(page.getByText(/baja|desactivad|inactiv/i)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Cerrar Sesión' })).toHaveCount(0);
+  });
+
+  test('contraseña provisoria: al entrar tiene que elegir una propia', async ({ page, browser }) => {
+    await loginRol(page, 'owner');
+    await irA(page, 'Usuarios');
+    await page.getByRole('button', { name: 'Nuevo Usuario' }).click();
+    await page.getByLabel('Nombre').fill(PROV.nombre);
+    await page.getByLabel('Email').fill(PROV.email);
+    await page.locator('#u-pass').fill('provisoria-123');
+    await page.locator('#u-role').selectOption('vendedor');
+    await page.getByRole('button', { name: 'Crear usuario' }).click();
+    const fila = page.getByRole('row').filter({ hasText: PROV.nombre });
+    await expect(fila).toBeVisible();
+    await expect(fila.getByText('Cambia la clave al entrar')).toBeVisible();
+
+    const otra = await browser.newPage();
+    await otra.goto(page.url());
+    await otra.getByLabel('Email').fill(PROV.email);
+    await otra.getByLabel('Contraseña').fill('provisoria-123');
+    await otra.getByRole('button', { name: 'Iniciar Sesión' }).click();
+    await expect(otra.getByRole('heading', { name: 'Elegí una contraseña nueva' })).toBeVisible();
+    await otra.getByPlaceholder('Contraseña actual').fill('provisoria-123');
+    await otra.getByPlaceholder(/Contraseña nueva/).fill(datos().password);
+    await otra.getByPlaceholder('Repetila').fill(datos().password);
+    await otra.getByRole('button', { name: 'Guardar contraseña' }).click();
+    await expect(otra.getByRole('button', { name: 'Cerrar Sesión' })).toBeAttached();
+    await otra.close();
+  });
+
+  test('bloquear y desbloquear desde Usuarios → Editar (Accesos)', async ({ page, browser }) => {
+    await loginRol(page, 'owner');
+    await irA(page, 'Usuarios');
+    await page.getByRole('row').filter({ hasText: PROV.nombre }).getByTitle('Editar usuario').click();
+    await expect(page.getByText('Accesos', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Bloquear', exact: true }).click();
+    await page.getByRole('dialog', { name: `Bloquear a ${PROV.nombre}` }).getByRole('button', { name: 'Bloquear' }).click();
+    await expect(page.getByText(`${PROV.nombre} quedó bloqueado`)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Desbloquear' })).toBeVisible();
+
+    const otra = await browser.newPage();
+    await otra.goto(page.url());
+    await otra.getByLabel('Email').fill(PROV.email);
+    await otra.getByLabel('Contraseña').fill(datos().password);
+    await otra.getByRole('button', { name: 'Iniciar Sesión' }).click();
+    await expect(otra.getByText(/bloqueado/i)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Desbloquear' }).click();
+    await expect(page.getByText(`${PROV.nombre} puede volver a entrar`)).toBeVisible();
+    await login(otra, PROV.email);
+    await otra.close();
+
+    // Link de contraseña para copiar (no se muestra la contraseña: se manda un link)
+    await page.getByRole('button', { name: 'Link de contraseña' }).click();
+    await page.getByRole('button', { name: 'Generar link para copiar' }).click();
+    await expect(page.getByRole('textbox', { name: 'Link', exact: true })).toHaveValue(/\/restablecer\?token=/);
+    await page.getByRole('button', { name: 'Listo' }).click();
   });
 });

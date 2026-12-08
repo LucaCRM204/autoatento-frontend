@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { sa, errorDe, type Tenant } from './api';
 import { Button, Card, Aviso, Confirmar } from './ui';
 import { fecha, toast } from './formato';
+import { LinkCopiable } from '../components/LinkCopiable';
 
 type EstadoWA = { alcanzable: boolean; estado: string; telefono: string | null; qr: string | null; registrado?: boolean; desde?: string | null; error?: string };
 type Datos = { configurado: boolean; bot_propio: boolean; tiene_key: boolean; estado: EstadoWA | null; ultimo: { estado: string; telefono: string | null; desde: string } | null };
@@ -150,9 +151,59 @@ export default function ConectarWhatsApp({ t, onCambio }: { t: Tenant; onCambio:
           {d.ultimo && <p className="mt-2 text-xs text-slate-500">Último estado informado por el bot: {d.ultimo.estado}{d.ultimo.desde ? ` (${fecha(d.ultimo.desde)})` : ''}</p>}
         </div>
       </Card>
+      {activo && <LinkVinculo t={t} />}
       <Confirmar abierto={confirmar} titulo="Desconectar WhatsApp"
         texto="El bot deja de responder y se cierra la sesión en el teléfono del cliente. Para volver a conectarlo hay que escanear el QR de nuevo."
         confirmarTexto="Desconectar" peligro onConfirmar={desconectar} onCancelar={() => setConfirmar(false)} />
     </div>
+  );
+}
+
+/**
+ * Link de vinculación: el cliente lo abre en una computadora y escanea el QR él mismo con el WhatsApp
+ * del negocio. Sirve una sola vez (al conectarse) y vence en 1 hora; uno nuevo anula el anterior.
+ * No da acceso al CRM ni puede desconectar.
+ */
+function LinkVinculo({ t }: { t: Tenant }) {
+  const [link, setLink] = useState('');
+  const [tel, setTel] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  const [msg, setMsg] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
+
+  const generar = async (conTelefono: boolean) => {
+    setOcupado(true);
+    setMsg(null);
+    try {
+      const r = await sa.post(`/tenants/${t.id}/whatsapp/vinculo`, conTelefono ? { telefono: tel } : {});
+      setLink(r.data.link);
+      if (r.data.envio) {
+        setMsg(r.data.envio.enviado
+          ? { tipo: 'ok', texto: r.data.envio.simulado ? 'Teléfono de prueba: no se mandó nada (simulado).' : `Enviado por WhatsApp al +${r.data.envio.telefono} desde el número de PymeAtenta.` }
+          : { tipo: 'error', texto: `${r.data.envio.error}. Copiá el link de abajo y mandalo a mano.` });
+      }
+    } catch (e) {
+      setMsg({ tipo: 'error', texto: errorDe(e) });
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  return (
+    <Card titulo="Link para que el cliente vincule su WhatsApp" className="lg:col-span-2">
+      <div className="space-y-3">
+        <p className="text-sm text-slate-600">
+          Mandale este link al cliente: lo abre en una computadora (u otro teléfono), ve el QR y lo escanea con el WhatsApp de su negocio.
+          Sirve <b>una sola vez</b> y vence en <b>1 hora</b>. Solo sirve para conectar ese número: no da acceso al CRM ni puede desconectar.
+        </p>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input value={tel} onChange={(e) => setTel(e.target.value)} inputMode="tel" placeholder="Celular del cliente (ej. 11 2345 6789)"
+            className="flex-1 min-w-0 rounded-lg border border-slate-300 px-3 py-2.5 text-sm" />
+          <Button disabled={ocupado || !tel.trim()} onClick={() => generar(true)}>Mandar por WhatsApp</Button>
+          <Button variante="secundario" disabled={ocupado} onClick={() => generar(false)}>Generar link para copiar</Button>
+        </div>
+        {msg && <Aviso tipo={msg.tipo === 'ok' ? 'ok' : 'error'}>{msg.texto}</Aviso>}
+        {link && <LinkCopiable link={link} ayuda="Cada link nuevo anula el anterior." />}
+      </div>
+    </Card>
   );
 }
