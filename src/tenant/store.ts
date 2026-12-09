@@ -6,7 +6,7 @@ import type { CrmConfig } from './crm';
 
 export type Modulo =
   | 'agente_ia' | 'whatsapp_bot' | 'chat_whatsapp' | 'presupuestos' | 'metas'
-  | 'ranking' | 'analytics' | 'asignar_tareas' | 'agenda' | 'crm_ventas';
+  | 'ranking' | 'analytics' | 'asignar_tareas' | 'agenda' | 'crm_ventas' | 'llamador';
 
 /** Producto contratado: CRM, bot, pack (CRM + bot) o Atiendex (agenda de turnos + recepcionista). */
 export type Producto = 'crm' | 'bot' | 'pack' | 'atiendex';

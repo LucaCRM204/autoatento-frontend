@@ -32,10 +32,13 @@ import {
   UserX,
   CreditCard,
   CalendarCheck,
+  PhoneOutgoing,
 } from "lucide-react";
 import { hayVueltaOAuth } from "./atiendex/oauth";
 // Turnos (Atiendex) dentro del CRM: se carga solo si la cuenta tiene agenda
 const TurnosCRM = lazy(() => import("./atiendex/TurnosCRM"));
+// Llamador IA (llamadas con IA para recuperar leads fríos): solo si la cuenta tiene el módulo
+const LlamadorCRM = lazy(() => import("./llamador/LlamadorCRM"));
 import MiCuentaFacturacion from "./components/MiCuentaFacturacion";
 import BannerCobranza from "./components/BannerCobranza";
 import { api, AVISO_LOGIN } from "./api";
@@ -252,7 +255,7 @@ type Alert = {
 };
 /** Alerta tal como la devuelve GET /api/alertas. */
 type AlertaApi = { id: number; user_id: number; type: string; message: string; timestamp: string; is_read: number | boolean; lead_nombre?: string | null; lead_id?: number | null };
-type Seccion = "dashboard" | "leads" | "calendar" | "ranking" | "users" | "alerts" | "team" | "tareas" | "analytics" | "metas" | "asignar_tareas" | "whatsapp" | "whatsapp_admin" | "whatsapp_conexion" | "agente" | "configuracion" | "facturacion" | "turnos";
+type Seccion = "dashboard" | "leads" | "calendar" | "ranking" | "users" | "alerts" | "team" | "tareas" | "analytics" | "metas" | "asignar_tareas" | "whatsapp" | "whatsapp_admin" | "whatsapp_conexion" | "agente" | "configuracion" | "facturacion" | "turnos" | "llamador";
 /** Cambio del historial de un lead (GET /leads/:id/historial). */
 type HistorialEntrada = { action: string; field_name?: string | null; old_value?: string | null; new_value?: string | null; created_at: string; user_name?: string | null };
 type NotaApi = { id: number; lead_id?: number; leadId?: number; texto: string; usuario?: string; user_id?: number; userId?: number; timestamp: string };
@@ -2675,6 +2678,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
     { key: "tareas", label: "Mis Tareas", Icon: Bell, badge: tareasPendientes.filter(t => !t.completada && t.prioridad === 'alta' && (currentUser?.role !== 'vendedor' || t.asignadoA === currentUser?.id)).length },
     { key: "calendar", label: "Agenda", Icon: Calendar },
     ...(modulo("agenda") ? [{ key: "turnos", label: "Turnos (Atiendex)", Icon: CalendarCheck }] : []),
+    ...(modulo("llamador") && (isOwner() || ["director", "gerente"].includes(rolActual)) ? [{ key: "llamador", label: "Llamador IA", Icon: PhoneOutgoing }] : []),
     ...(modulo("ranking") ? [{ key: "ranking", label: "Ranking", Icon: Trophy }] : []),
     
     // Gestión de Metas
@@ -5863,6 +5867,9 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
 )}
     {/* Configuración del CRM (rubro, etapas, campos, marca...) */}
 {activeSection === "facturacion" && (isOwner() || currentUser?.role === "director") && <MiCuentaFacturacion />}
+{activeSection === "llamador" && modulo("llamador") && (isOwner() || ["director", "gerente"].includes(rolActual)) && (
+  <Suspense fallback={<div className="p-6 text-sm text-gray-500">Cargando…</div>}><LlamadorCRM /></Suspense>
+)}
 {activeSection === "turnos" && modulo("agenda") && (
   <Suspense fallback={<div className="p-6 text-sm text-gray-500">Cargando…</div>}><TurnosCRM /></Suspense>
 )}

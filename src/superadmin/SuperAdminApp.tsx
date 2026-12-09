@@ -18,11 +18,12 @@ import Avisos from './Avisos';
 import Errores from './Errores';
 import Sistema from './Sistema';
 import BotCasa from './BotCasa';
+import { LlamadorGlobal } from './Llamador';
 import MiCuenta from './MiCuenta';
 import { useAvisosNuevos } from './avisosNuevos';
 
 // ---------- mini router (pushState) ----------
-type Ruta = { vista: 'tenants' } | { vista: 'nuevo' } | { vista: 'tenant'; id: number; tab?: string } | { vista: 'uso' } | { vista: 'auditoria' } | { vista: 'ia' } | { vista: 'cobranzas' } | { vista: 'avisos' } | { vista: 'errores' } | { vista: 'sistema' } | { vista: 'bot' } | { vista: 'cuenta' };
+type Ruta = { vista: 'tenants' } | { vista: 'nuevo' } | { vista: 'tenant'; id: number; tab?: string } | { vista: 'uso' } | { vista: 'auditoria' } | { vista: 'ia' } | { vista: 'cobranzas' } | { vista: 'avisos' } | { vista: 'errores' } | { vista: 'sistema' } | { vista: 'bot' } | { vista: 'llamador' } | { vista: 'cuenta' };
 
 function leerRuta(): Ruta {
   const p = window.location.pathname.replace(/^\/superadmin\/?/, '').split('/').filter(Boolean);
@@ -36,6 +37,7 @@ function leerRuta(): Ruta {
   if (p[0] === 'errores') return { vista: 'errores' };
   if (p[0] === 'sistema') return { vista: 'sistema' };
   if (p[0] === 'bot') return { vista: 'bot' };
+  if (p[0] === 'llamador') return { vista: 'llamador' };
   if (p[0] === 'cuenta') return { vista: 'cuenta' };
   return { vista: 'tenants' };
 }
@@ -80,6 +82,7 @@ function Panel({ ruta, yo, salir }: { ruta: Ruta; yo: { email: string } | null; 
     { path: '/cobranzas', label: 'Cobranzas', activo: ruta.vista === 'cobranzas' },
     { path: '/bot', label: 'Bot de WhatsApp', activo: ruta.vista === 'bot' },
     { path: '/ia', label: 'IA', activo: ruta.vista === 'ia' },
+    { path: '/llamador', label: 'Llamador IA', activo: ruta.vista === 'llamador' },
     { path: '/avisos', label: 'Avisos', activo: ruta.vista === 'avisos', badge: nuevos },
     { path: '/uso', label: 'Uso y facturación', activo: ruta.vista === 'uso' },
     { path: '/errores', label: 'Errores', activo: ruta.vista === 'errores' },
@@ -127,6 +130,7 @@ function Panel({ ruta, yo, salir }: { ruta: Ruta; yo: { email: string } | null; 
         {ruta.vista === 'errores' && <Errores />}
         {ruta.vista === 'sistema' && <Sistema />}
         {ruta.vista === 'bot' && <BotCasa />}
+        {ruta.vista === 'llamador' && <LlamadorGlobal />}
         {ruta.vista === 'cuenta' && <MiCuenta email={yo?.email} onToken={(tk) => sesion.set(tk)} />}
       </main>
       <Toasts />
