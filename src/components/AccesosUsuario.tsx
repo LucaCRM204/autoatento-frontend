@@ -1,6 +1,6 @@
 /**
  * Accesos de un usuario: link para elegir contraseña (Copiar / Mandar por WhatsApp), obligar a cambiarla,
- * bloquear / desbloquear, cerrar sesiones y teléfono. Lo usan el panel de PymeAtenta (Tenants → cuenta →
+ * bloquear / desbloquear, cerrar sesiones y teléfono. Lo usan el panel de Sando Call (Tenants → cuenta →
  * Usuarios) y el dueño desde su CRM (Usuarios → Editar), cada uno con su API (`llamar`).
  *
  * Las contraseñas no se ven nunca: se manda un link de un solo uso (vence en 24 h). Cada link nuevo anula el anterior.
@@ -153,7 +153,7 @@ function DialogoTelefono({ u, guardar, cerrar }: { u: UsuarioAcceso; guardar: (t
   );
 }
 
-/** Link para elegir contraseña: copiarlo o mandarlo por WhatsApp desde el número de PymeAtenta. */
+/** Link para elegir contraseña: copiarlo o mandarlo por WhatsApp desde el número de Sando Call. */
 function DialogoLink({ u, llamar, cerrar, onCambio }: { u: UsuarioAcceso; llamar: Llamar; cerrar: () => void; onCambio: (u?: UsuarioAcceso) => void }) {
   const [link, setLink] = useState('');
   const [tel, setTel] = useState(u.telefono ? `+${u.telefono}` : '');
@@ -180,7 +180,7 @@ function DialogoLink({ u, llamar, cerrar, onCambio }: { u: UsuarioAcceso; llamar
       const r = await llamar('/link/whatsapp', { telefono: tel.trim() || undefined });
       if (r.enviado) {
         setLink('');
-        setEstado({ tipo: 'ok', texto: r.simulado ? `Teléfono de prueba: no se mandó nada (simulado).` : `Listo: le llegó por WhatsApp al +${r.telefono} desde el número de PymeAtenta.` });
+        setEstado({ tipo: 'ok', texto: r.simulado ? `Teléfono de prueba: no se mandó nada (simulado).` : `Listo: le llegó por WhatsApp al +${r.telefono} desde el número de Sando Call.` });
         onCambio();
       } else {
         // No salió: el link igual se generó, para copiarlo y mandarlo a mano
@@ -198,7 +198,7 @@ function DialogoLink({ u, llamar, cerrar, onCambio }: { u: UsuarioAcceso; llamar
     <Marco titulo={`Link de contraseña para ${u.name || u.email}`} cerrar={cerrar}>
       <p className="text-sm text-gray-600">
         Con el link elige una contraseña nueva. Sirve <b>una sola vez</b> y vence en <b>24 horas</b>. Cada link nuevo anula el anterior.
-        Nadie ve la contraseña: ni vos ni PymeAtenta.
+        Nadie ve la contraseña: ni vos ni Sando Call.
       </p>
       <div className="rounded-lg border border-gray-200 p-3 space-y-2">
         <p className="text-sm font-medium text-gray-800">Mandar por WhatsApp</p>
@@ -210,7 +210,7 @@ function DialogoLink({ u, llamar, cerrar, onCambio }: { u: UsuarioAcceso; llamar
             {ocupado ? 'Mandando…' : 'Mandar por WhatsApp'}
           </button>
         </div>
-        <p className="text-xs text-gray-500">Sale desde el número de PymeAtenta.{u.telefono ? '' : ' Si querés que quede guardado, cargalo con "Cargar teléfono".'}</p>
+        <p className="text-xs text-gray-500">Sale desde el número de Sando Call.{u.telefono ? '' : ' Si querés que quede guardado, cargalo con "Cargar teléfono".'}</p>
       </div>
       <div className="rounded-lg border border-gray-200 p-3 space-y-2">
         <p className="text-sm font-medium text-gray-800">Copiar el link</p>

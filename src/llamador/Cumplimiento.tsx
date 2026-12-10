@@ -71,7 +71,7 @@ export default function Cumplimiento({ res, onCambio }: { res: Resumen; onCambio
             <Campo t="hasta"><input type="time" className={input} value={hor.semana.hasta} onChange={(e) => setHor({ ...hor, semana: { ...hor.semana, hasta: e.target.value } })} /></Campo>
           </div>
           <label className="flex items-center gap-2"><input type="checkbox" checked={!!hor.sabado} onChange={(e) => setHor({ ...hor, sabado: e.target.checked ? { desde: '09:00', hasta: '13:00' } : null })} /> Sábados (9 a 13)</label>
-          <Campo t="Borrar las grabaciones a los (días)" ayuda="Las grabaciones las escuchan solo el dueño, un admin o un gerente de tu cuenta y PymeAtenta."><input type="number" min={1} max={730} className={input} value={retencion} onChange={(e) => setRetencion(Number(e.target.value))} /></Campo>
+          <Campo t="Borrar las grabaciones a los (días)" ayuda="Las grabaciones las escuchan solo el dueño, un admin o un gerente de tu cuenta y Sando Call."><input type="number" min={1} max={730} className={input} value={retencion} onChange={(e) => setRetencion(Number(e.target.value))} /></Campo>
           <Boton onClick={async () => { try { await llamador.ajustes({ horario: hor, retencion_dias: retencion }); avisar('Guardado', 'ok'); onCambio(); } catch (e) { avisar(mensajeDeError(e), 'error'); } }}>Guardar</Boton>
         </div>
       </Tarjeta>

@@ -47,7 +47,7 @@ export default function WhatsAppEstado({ onAbrir }: { onAbrir?: () => void }) {
       {abierto && e.sesiones && (
         <div className="mt-2 space-y-1 pl-4">
           {e.resumen === 'sin_respuesta'
-            ? <div className="text-red-600">El bot de WhatsApp no responde: los mensajes no se están atendiendo. Avisale a PymeAtenta.</div>
+            ? <div className="text-red-600">El bot de WhatsApp no responde: los mensajes no se están atendiendo. Avisale a Sando Call.</div>
             : e.sesiones.length === 0 && <div className="text-gray-500">Todavía no hay números vinculados.</div>}
           {e.sesiones.map((s, i) => (
             <div key={i} className="flex items-center gap-2 text-gray-600">
@@ -55,9 +55,9 @@ export default function WhatsAppEstado({ onAbrir }: { onAbrir?: () => void }) {
               <span className="truncate">{s.nombre}{s.telefono ? ` · ${s.telefono}` : ''}</span>
             </div>
           ))}
-          {e.falta_key && <div className="text-amber-700">Falta la clave del bot: avisale a PymeAtenta.</div>}
+          {e.falta_key && <div className="text-amber-700">Falta la clave del bot: avisale a Sando Call.</div>}
           {e.bot === 'pymeatenta' && (e.resumen === 'desconectado' || e.resumen === 'esperando_qr') && (
-            <div className="text-amber-700">El bot no está respondiendo los WhatsApp. Escribile a PymeAtenta para volver a vincular el número (se escanea un QR).</div>
+            <div className="text-amber-700">El bot no está respondiendo los WhatsApp. Escribile a Sando Call para volver a vincular el número (se escanea un QR).</div>
           )}
           {onAbrir && <button type="button" onClick={onAbrir} className="text-blue-600 hover:underline">Administrar</button>}
         </div>

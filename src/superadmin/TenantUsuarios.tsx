@@ -1,6 +1,6 @@
 /**
  * Tenants → cuenta → Usuarios: todos los usuarios del CRM con rol, estado y último ingreso.
- * Por usuario: link para elegir contraseña (Copiar / Mandar por WhatsApp desde el número de PymeAtenta),
+ * Por usuario: link para elegir contraseña (Copiar / Mandar por WhatsApp desde el número de Sando Call),
  * obligar a cambiarla, bloquear / desbloquear, cerrar sesiones y teléfono. Todo queda en Auditoría.
  */
 import { useCallback, useEffect, useState } from 'react';

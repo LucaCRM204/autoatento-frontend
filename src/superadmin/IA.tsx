@@ -9,7 +9,7 @@ import { Button, Card, Field, Input, Textarea, Aviso } from './ui';
 import { toast, usd, plata } from './formato';
 import { ir } from './nav';
 
-export interface Plan { plan: string; nombre: string; precio_mensual: number; ia_respuestas_mes: number; conversaciones_mes?: number | null; usuarios_incluidos?: number | null; precio_usuario_extra?: number; producto?: string; profesionales_incluidos?: number | null; precio_profesional_extra?: number; prueba_dias?: number }
+export interface Plan { plan: string; nombre: string; precio_mensual: number; ia_respuestas_mes: number; conversaciones_mes?: number | null; usuarios_incluidos?: number | null; precio_usuario_extra?: number; producto?: string; profesionales_incluidos?: number | null; precio_profesional_extra?: number; prueba_dias?: number; por_usuario?: boolean; precio_usuario_volumen?: number | null; usuarios_volumen_desde?: number | null }
 export interface Paquete { respuestas: number; precio: number }
 interface Ajustes { ia_tope_global_usd: number | null; ia_mensaje_derivacion: string; ia_paquetes: Paquete[]; moneda: string; cotizacion_usd: number | null }
 interface Totales { respuestas: number; costo_usd: number; costo_por_respuesta_usd: number | null; paga: number; costo_en_moneda: number | null; margen: number | null }
@@ -90,7 +90,7 @@ function Planes({ planes, moneda, onGuardado }: { planes: Plan[]; moneda: string
   return (
     <Card titulo="Planes">
       <p className="text-sm text-slate-500 mb-3">El cupo de respuestas de IA se reinicia cada mes. A un tenant le podés poner un cupo propio desde su pestaña IA.</p>
-      {[['PymeAtenta (CRM y bot)', planes.filter((p) => p.producto !== 'atiendex')], ['Atiendex (turnos)', planes.filter((p) => p.producto === 'atiendex')]]
+      {[['Sando Call (CRM y bot)', planes.filter((p) => p.producto !== 'atiendex')], ['Atiendex (turnos)', planes.filter((p) => p.producto === 'atiendex')]]
         .filter(([, ps]) => (ps as Plan[]).length).map(([titulo, ps]) => (
           <div key={titulo as string} className="mb-4">
             <h3 className="text-sm font-semibold text-slate-700 mb-2">{titulo as string}</h3>
@@ -105,7 +105,8 @@ function Planes({ planes, moneda, onGuardado }: { planes: Plan[]; moneda: string
 
 function PlanForm({ p, moneda, onGuardado }: { p: Plan; moneda: string; onGuardado: () => void }) {
   const [f, setF] = useState({ nombre: p.nombre, precio: String(p.precio_mensual), cupo: String(p.ia_respuestas_mes), incluidos: p.usuarios_incluidos == null ? '' : String(p.usuarios_incluidos), extra: String(p.precio_usuario_extra || 0), conv: p.conversaciones_mes == null ? '' : String(p.conversaciones_mes),
-    prof: p.profesionales_incluidos == null ? '' : String(p.profesionales_incluidos), profExtra: String(p.precio_profesional_extra || 0), prueba: String(p.prueba_dias || 0) });
+    prof: p.profesionales_incluidos == null ? '' : String(p.profesionales_incluidos), profExtra: String(p.precio_profesional_extra || 0), prueba: String(p.prueba_dias || 0),
+    porUsuario: !!p.por_usuario, vol: p.precio_usuario_volumen == null ? '' : String(p.precio_usuario_volumen), desde: p.usuarios_volumen_desde == null ? '' : String(p.usuarios_volumen_desde) });
   const atx = p.producto === 'atiendex';
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
@@ -128,9 +129,18 @@ function PlanForm({ p, moneda, onGuardado }: { p: Plan; moneda: string; onGuarda
     if (!Number.isFinite(profExtra) || profExtra < 0) return setError('El precio por profesional extra tiene que ser un número positivo');
     const prueba = Number(f.prueba || 0);
     if (!Number.isInteger(prueba) || prueba < 0 || prueba > 365) return setError('Prueba gratis: días entre 0 y 365');
+    const vol = f.vol.trim() === '' ? null : Number(f.vol);
+    const desde = f.desde.trim() === '' ? null : Number(f.desde);
+    if (f.porUsuario) {
+      if (vol !== null && (!Number.isFinite(vol) || vol < 0)) return setError('Precio por volumen: un número positivo (vacío = sin precio por volumen)');
+      if (desde !== null && (!Number.isInteger(desde) || desde < 2)) return setError('"Desde cuántos usuarios": un número entero de 2 o más');
+      if ((vol === null) !== (desde === null)) return setError('Para el precio por volumen completá el precio y desde cuántos usuarios (o dejá los dos vacíos)');
+    }
+    const porUsuario = f.porUsuario ? { por_usuario: true, precio_usuario_volumen: vol, usuarios_volumen_desde: desde } : { por_usuario: false };
     setGuardando(true);
     try {
-      await sa.put(`/ia/planes/${p.plan}`, { nombre: f.nombre.trim(), precio_mensual: precio, ia_respuestas_mes: cupo, usuarios_incluidos: incluidos, precio_usuario_extra: extra, conversaciones_mes: conv,
+      await sa.put(`/ia/planes/${p.plan}`, { nombre: f.nombre.trim(), precio_mensual: precio, ia_respuestas_mes: cupo, conversaciones_mes: conv,
+        ...(f.porUsuario ? {} : { usuarios_incluidos: incluidos, precio_usuario_extra: extra }), ...(atx ? {} : porUsuario),
         prueba_dias: prueba, ...(atx ? { profesionales_incluidos: prof, precio_profesional_extra: profExtra } : {}) });
       toast(`Plan ${f.nombre} guardado`);
       onGuardado();
@@ -144,11 +154,23 @@ function PlanForm({ p, moneda, onGuardado }: { p: Plan; moneda: string; onGuarda
     <div className="rounded-lg border border-slate-200 p-3 space-y-3">
       <div className="text-xs font-mono text-slate-500">{p.plan}</div>
       <Field label="Nombre"><Input value={f.nombre} maxLength={60} onChange={(e) => setF({ ...f, nombre: e.target.value })} /></Field>
-      <Field label={`Precio mensual (${moneda})`}><Input type="number" min="0" step="any" inputMode="decimal" value={f.precio} onChange={(e) => setF({ ...f, precio: e.target.value })} /></Field>
+      {!atx && (
+        <label className="flex items-start gap-2 text-sm text-slate-700">
+          <input type="checkbox" className="mt-0.5" checked={f.porUsuario} onChange={(e) => setF({ ...f, porUsuario: e.target.checked })} />
+          <span>Abono por usuario activo<span className="block text-xs text-slate-500">La cobranza mensual cobra usuarios activos × precio (mínimo 1).</span></span>
+        </label>
+      )}
+      <Field label={f.porUsuario ? `Precio por usuario activo (${moneda}/mes)` : `Precio mensual (${moneda})`}><Input type="number" min="0" step="any" inputMode="decimal" value={f.precio} onChange={(e) => setF({ ...f, precio: e.target.value })} /></Field>
+      {f.porUsuario && <>
+        <Field label={`Precio por usuario por volumen (${moneda}/mes)`} ayuda="Vacío = sin precio por volumen"><Input type="number" min="0" step="any" inputMode="decimal" value={f.vol} onChange={(e) => setF({ ...f, vol: e.target.value })} /></Field>
+        <Field label="Desde cuántos usuarios activos" ayuda="Desde esa cantidad, todos los usuarios pasan al precio por volumen"><Input type="number" min="2" step="1" inputMode="numeric" value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} /></Field>
+      </>}
       <Field label="Conversaciones del bot por mes" ayuda="Vacío = el plan no trae bot"><Input type="number" min="0" step="1" inputMode="numeric" value={f.conv} onChange={(e) => setF({ ...f, conv: e.target.value })} /></Field>
       <Field label="Respuestas de IA por mes" ayuda="Tope interno del asistente del CRM"><Input type="number" min="0" step="1" inputMode="numeric" value={f.cupo} onChange={(e) => setF({ ...f, cupo: e.target.value })} /></Field>
-      <Field label="Usuarios del CRM incluidos" ayuda="Vacío = sin límite"><Input type="number" min="0" step="1" inputMode="numeric" value={f.incluidos} onChange={(e) => setF({ ...f, incluidos: e.target.value })} /></Field>
-      <Field label={`Precio por usuario extra (${moneda}/mes)`}><Input type="number" min="0" step="any" inputMode="decimal" value={f.extra} onChange={(e) => setF({ ...f, extra: e.target.value })} /></Field>
+      {!f.porUsuario && <>
+        <Field label="Usuarios del CRM incluidos" ayuda="Vacío = sin límite"><Input type="number" min="0" step="1" inputMode="numeric" value={f.incluidos} onChange={(e) => setF({ ...f, incluidos: e.target.value })} /></Field>
+        <Field label={`Precio por usuario extra (${moneda}/mes)`}><Input type="number" min="0" step="any" inputMode="decimal" value={f.extra} onChange={(e) => setF({ ...f, extra: e.target.value })} /></Field>
+      </>}
       {atx && <>
         <Field label="Profesionales incluidos" ayuda="Vacío = sin límite"><Input type="number" min="0" step="1" inputMode="numeric" value={f.prof} onChange={(e) => setF({ ...f, prof: e.target.value })} /></Field>
         <Field label={`Precio por profesional extra (${moneda}/mes)`} ayuda="0 = el plan no deja pasarse del límite"><Input type="number" min="0" step="any" inputMode="decimal" value={f.profExtra} onChange={(e) => setF({ ...f, profExtra: e.target.value })} /></Field>

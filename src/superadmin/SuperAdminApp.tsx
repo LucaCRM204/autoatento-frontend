@@ -1,5 +1,5 @@
 /**
- * Panel superadmin de PymeAtenta (/superadmin).
+ * Panel superadmin de Sando Call (/superadmin).
  * Login propio, lista de tenants con estado y uso del mes, alta (schema nuevo o
  * base existente), edición, suspender/reactivar/baja, migrar, entrar como owner,
  * uso para facturar y auditoría. Usa /api/superadmin/* (sin tenant).
@@ -19,6 +19,7 @@ import Errores from './Errores';
 import Sistema from './Sistema';
 import BotCasa from './BotCasa';
 import { LlamadorGlobal } from './Llamador';
+import { WordmarkSandoCall } from '../tenant/branding';
 import MiCuenta from './MiCuenta';
 import { useAvisosNuevos } from './avisosNuevos';
 
@@ -59,8 +60,8 @@ export default function SuperAdminApp() {
   const ruta = useRuta();
 
   useEffect(() => {
-    document.title = 'PymeAtenta · Panel';
-    document.documentElement.style.setProperty('--color-primario', '#ff4f00');
+    document.title = 'Sando Call · Panel';
+    document.documentElement.style.setProperty('--color-primario', '#0057FF');
     const salir = () => { setLogueado(false); setYo(null); };
     window.addEventListener(EVENTO_SALIR, salir);
     return () => window.removeEventListener(EVENTO_SALIR, salir);
@@ -82,7 +83,7 @@ function Panel({ ruta, yo, salir }: { ruta: Ruta; yo: { email: string } | null; 
     { path: '/cobranzas', label: 'Cobranzas', activo: ruta.vista === 'cobranzas' },
     { path: '/bot', label: 'Bot de WhatsApp', activo: ruta.vista === 'bot' },
     { path: '/ia', label: 'IA', activo: ruta.vista === 'ia' },
-    { path: '/llamador', label: 'Llamador IA', activo: ruta.vista === 'llamador' },
+    { path: '/llamador', label: 'Llamadas con IA', activo: ruta.vista === 'llamador' },
     { path: '/avisos', label: 'Avisos', activo: ruta.vista === 'avisos', badge: nuevos },
     { path: '/uso', label: 'Uso y facturación', activo: ruta.vista === 'uso' },
     { path: '/errores', label: 'Errores', activo: ruta.vista === 'errores' },
@@ -95,8 +96,7 @@ function Panel({ ruta, yo, salir }: { ruta: Ruta; yo: { email: string } | null; 
       <header className="bg-white text-gray-900 border-b border-borde sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
           <button onClick={() => ir('')} className="flex items-center gap-2 font-semibold">
-            <img src="/pymeatenta.svg" alt="" className="h-7 w-7" />
-            <span>PymeAtenta</span>
+            <WordmarkSandoCall size={28} />
             <span className="hidden sm:inline text-gray-600 font-normal">· Panel</span>
           </button>
           <div className="flex items-center gap-3 text-sm">
@@ -164,8 +164,8 @@ function Login({ onOk }: { onOk: () => void }) {
     <div className="min-h-screen bg-fondo flex items-center justify-center p-4">
       <form onSubmit={enviar} className="bg-white rounded-2xl border border-borde shadow-sm p-6 sm:p-8 w-full max-w-sm space-y-5">
         <div className="text-center">
-          <img src="/pymeatenta.svg" alt="" className="h-12 w-12 mx-auto mb-3" />
-          <h1 className="text-xl font-bold text-slate-900">PymeAtenta</h1>
+          <img src="/sando-mark.png" alt="" className="h-14 w-14 mx-auto mb-3 rounded-2xl" />
+          <h1 className="text-2xl font-display font-extrabold text-slate-900">Sando <span className="sando-degrade-texto">Call</span></h1>
           <p className="text-sm text-slate-500">Panel de administración</p>
         </div>
         <Field label="Email"><Input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></Field>
@@ -222,7 +222,7 @@ function ListaTenants() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Tenants</h1>
-          <p className="text-sm text-slate-500">Clientes de PymeAtenta · uso de {mes || 'este mes'}</p>
+          <p className="text-sm text-slate-500">Clientes de Sando Call · uso de {mes || 'este mes'}</p>
         </div>
         <Button onClick={() => ir('/nuevo')}>+ Nuevo tenant</Button>
       </div>

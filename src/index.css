@@ -2,27 +2,45 @@
 @tailwind components;
 @tailwind utilities;
 
-/* PymeAtenta: siempre modo claro */
+/* Sando Call: tipografías propias (licencia OFL, en /public/fonts) */
+@font-face { font-family: "DM Sans"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/dm-sans-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "DM Sans"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/dm-sans-latin-500-normal.woff2") format("woff2"); }
+/* 600 (font-semibold) usa el archivo de 700 */
+@font-face { font-family: "DM Sans"; font-style: normal; font-weight: 600 700; font-display: swap; src: url("/fonts/dm-sans-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Syne"; font-style: normal; font-weight: 700; font-display: swap; src: url("/fonts/syne-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Syne"; font-style: normal; font-weight: 800; font-display: swap; src: url("/fonts/syne-latin-800-normal.woff2") format("woff2"); }
+
+/* Sando Call: siempre modo claro */
 :root {
   color-scheme: light;
   /* Lo pisa TenantProvider si el tenant tiene branding.color_primario */
-  --color-primario: #ff4f00;
-  --pa-fondo: #eef0f2;
+  --color-primario: #0057FF;
+  --pa-fondo: #F4F6FB;
   --pa-superficie: #ffffff;
-  --pa-texto: #0d0e10;
-  --pa-texto-secundario: #555960;
-  --pa-borde: #d3d6db;
-  --pa-acento: #ff4f00;
-  --pa-acento-hover: #c23c00;
+  --pa-texto: #080E1E;
+  --pa-texto-secundario: #4C5466;
+  --pa-borde: #DFE3EC;
+  --pa-acento: #0057FF;
+  --pa-acento-hover: #0047D1;
+  /* Degradé de marca: solo para el logo, la palabra "Call" y detalles */
+  --sando-degrade: linear-gradient(90deg, #0057FF, #00BAFF 35%, #FF2D9B 70%, #FF7A00);
 }
 
 html,
 body {
   background: var(--pa-fondo);
   color: var(--pa-texto);
-  font-family: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
+
+/* Títulos en Syne (Atiendex conserva su tipografía) */
+h1, h2 { font-family: "Syne", "DM Sans", ui-sans-serif, system-ui, sans-serif; letter-spacing: -0.01em; }
+.atx h1, .atx h2 { font-family: inherit; letter-spacing: normal; }
+
+/* "Call" del logo y detalles de marca */
+.sando-degrade-texto { background: var(--sando-degrade); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.sando-degrade { background: var(--sando-degrade); }
 
 a {
   color: inherit;
@@ -72,4 +90,4 @@ a {
 .atx .atx-campo:focus { outline: 2px solid var(--atx-rojo); outline-offset: 1px; }
 .atx ::placeholder { color: var(--atx-suave); opacity: .8; }
 /* Componentes compartidos con el CRM (WhatsApp, facturación, clave): tarjeta clara adentro del tema oscuro */
-.atx .atx-hoja { background: #fff; color: #0d0e10; border-radius: 1rem; color-scheme: light; font-family: "Geist", ui-sans-serif, system-ui, sans-serif; }
+.atx .atx-hoja { background: #fff; color: #080E1E; border-radius: 1rem; color-scheme: light; font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif; }

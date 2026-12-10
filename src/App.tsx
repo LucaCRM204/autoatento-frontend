@@ -1,6 +1,6 @@
 // src/App.tsx
 // Un solo frontend para todos los clientes:
-//   /superadmin  -> panel de PymeAtenta (sin tenant)
+//   /superadmin  -> panel de Sando Call (sin tenant)
 //   resto        -> CRM del tenant que corresponde al dominio o a /t/<slug> (TenantProvider);
 //                   las cuentas solo-Atiendex (agenda de turnos) ven la app de Atiendex
 //   .../restablecer?token=  -> elegir contraseña (invitación o recuperación)

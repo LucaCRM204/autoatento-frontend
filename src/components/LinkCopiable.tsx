@@ -4,7 +4,7 @@ import Dialogo from '../ui/Dialogo';
 /**
  * Link de invitación o de recuperación de contraseña para copiar y mandar a
  * mano (por WhatsApp, por ejemplo). Se muestra cuando el email no salió:
- * mientras PymeAtenta no tenga el envío de emails configurado, o si falló.
+ * mientras Sando Call no tenga el envío de emails configurado, o si falló.
  */
 
 async function copiar(texto: string): Promise<boolean> {

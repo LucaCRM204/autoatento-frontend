@@ -40,7 +40,7 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
   const atiendex = producto === 'atiendex';
   const [rubro, setRubro] = useState('');
   const [dominios, setDominios] = useState('');
-  const [color, setColor] = useState('#ff4f00');
+  const [color, setColor] = useState('#0057FF');
   const [logo, setLogo] = useState('');
   const [marcas, setMarcas] = useState('');
   const [timezone, setTimezone] = useState(ZONAS[0]);
@@ -82,7 +82,7 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
     } else {
       setPlan(pr);
       setModulos((m) => ({ ...m, agenda: false, crm_ventas: true, ...(pr === 'crm' ? { whatsapp_bot: false } : { whatsapp_bot: true, chat_whatsapp: true }) }));
-      if (color === '#E63946') setColor('#ff4f00');
+      if (color === '#E63946') setColor('#0057FF');
     }
   };
 

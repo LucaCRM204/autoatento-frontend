@@ -1,5 +1,5 @@
 /**
- * Panel → Bot de WhatsApp: el número de PymeAtenta (11 5457-7623) que atiende la página,
+ * Panel → Bot de WhatsApp: el número de Sando Call (11 5457-7623) que atiende la página,
  * Google Ads, los avisos de cobro y el soporte. Conexión, avisos para el dueño, horario,
  * entrenamiento, de dónde viene cada prospecto, chats (reactivar/pausar) y una caja de prueba.
  */
@@ -26,7 +26,7 @@ type Charla = {
 type Mensaje = { id: number; direction: 'in' | 'out'; sent_by: string | null; message: string | null; media_type: string | null; created_at: string };
 
 const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
-const ORIGENES: Record<string, string> = { google_ads: 'Google Ads', pagina: 'La página (pymeatenta.vercel.app)' };
+const ORIGENES: Record<string, string> = { google_ads: 'Google Ads', pagina: 'La página (sitio público)' };
 const MOTIVO: Record<string, string> = { vendedor: 'respondiste vos', derivado: 'pidió una persona', spam: 'spam / fuera de tema', baja: 'pidió no recibir más mensajes' };
 const QUIEN: Record<string, string> = { bot: 'Bot', vendedor: 'Vos', agente: 'Vos', cobranza: 'Aviso de cobro', sistema: 'Sistema' };
 const telLegible = (t: string) => (t.startsWith('549') && t.length === 13 ? `${t.slice(3, 5)} ${t.slice(5, 9)}-${t.slice(9)}` : `+${t}`);
@@ -64,7 +64,7 @@ export default function BotCasa() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-semibold text-slate-900">Bot de WhatsApp de PymeAtenta</h1>
+        <h1 className="text-xl font-semibold text-slate-900">Bot de WhatsApp de Sando Call</h1>
         <p className="text-sm text-slate-500">Un solo número para la página, Google Ads, los avisos de cobro y el soporte. Si escribe un cliente (su WhatsApp está en la ficha de facturación) lo atiende como cliente; si no, como prospecto.</p>
       </div>
 

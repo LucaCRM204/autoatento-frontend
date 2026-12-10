@@ -5,7 +5,7 @@ export interface TenantContextValue {
   tenant: TenantInfo;
   /** ¿Está prendido el módulo? */
   modulo: (m: Modulo) => boolean;
-  /** Nombre visible (branding), con fallback a PymeAtenta. */
+  /** Nombre visible (branding), con fallback a Sando Call. */
   nombreMarca: string;
   /** Vuelve a leer el tenant del servidor (nombre, logo, color, módulos). */
   recargar: () => void;

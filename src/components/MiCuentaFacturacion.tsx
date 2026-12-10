@@ -16,7 +16,7 @@ type Cobro = {
 };
 type Datos = { razon_social: string | null; doc_tipo: 'CUIT' | 'DNI' | null; doc_numero: string | null; condicion_iva: string | null; email_facturacion: string | null; domicilio: string | null; telefono_whatsapp: string | null };
 type Vista = {
-  plan: { nombre: string; precio_mensual: number; conversaciones_mes: number | null; usuarios_incluidos: number | null; precio_usuario_extra: number };
+  plan: { nombre: string; precio_mensual: number; conversaciones_mes: number | null; usuarios_incluidos: number | null; precio_usuario_extra: number; por_usuario?: boolean; precio_usuario_volumen?: number | null; usuarios_volumen_desde?: number | null };
   conversaciones: { mes: string; cupo_plan: number | null; usadas: number; bloques: number; bloques_max: number; capacidad: number | null; restantes: number | null; tope_alcanzado: boolean };
   asistente: { usadas: number; cupo: number };
   bloque: { conversaciones: number; precio: number };
@@ -89,8 +89,9 @@ export default function MiCuentaFacturacion() {
         <section className="bg-white border border-gray-200 rounded-xl p-4">
           <h3 className="text-sm font-semibold text-gray-500">Tu plan</h3>
           <p className="mt-1 text-xl font-bold text-gray-900">{v.plan.nombre}</p>
-          <p className="text-sm text-gray-600">{pesos(v.plan.precio_mensual)} por mes</p>
-          {v.plan.usuarios_incluidos !== null && <p className="mt-1 text-xs text-gray-500">{v.plan.usuarios_incluidos} usuarios incluidos · usuario extra {pesos(v.plan.precio_usuario_extra)}/mes</p>}
+          <p className="text-sm text-gray-600">{pesos(v.plan.precio_mensual)} {v.plan.por_usuario ? 'por usuario activo por mes' : 'por mes'}</p>
+          {v.plan.por_usuario && v.plan.precio_usuario_volumen != null && v.plan.usuarios_volumen_desde != null && <p className="mt-1 text-xs text-gray-500">Desde {v.plan.usuarios_volumen_desde} usuarios activos: {pesos(v.plan.precio_usuario_volumen)} por usuario</p>}
+          {!v.plan.por_usuario && v.plan.usuarios_incluidos !== null && <p className="mt-1 text-xs text-gray-500">{v.plan.usuarios_incluidos} usuarios incluidos · usuario extra {pesos(v.plan.precio_usuario_extra)}/mes</p>}
         </section>
         <section className="bg-white border border-gray-200 rounded-xl p-4">
           <h3 className="text-sm font-semibold text-gray-500">Conversaciones de {conv.mes}</h3>

@@ -21,7 +21,7 @@ test.describe.serial('WhatsApp y respuestas de IA', () => {
     await expect(page.getByText(/Respuestas de IA de/)).toBeVisible();
     await expect(page.getByRole('progressbar', { name: 'Respuestas usadas' })).toBeVisible();
 
-    // PymeAtenta le baja el cupo a 2 y el bot usa la segunda: se agota
+    // Sando Call le baja el cupo a 2 y el bot usa la segunda: se agota
     const sa = await tokenSuperadmin(page);
     const p = await page.request.patch(`${datos().api}/superadmin/tenants/${datos().tenantId}/ia`, {
       headers: { Authorization: `Bearer ${sa}` }, data: { cupo_mensual: 2 },

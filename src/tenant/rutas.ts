@@ -34,5 +34,18 @@ export function irA(ruta: string) {
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
 
+/**
+ * Alias de la cuenta de la plataforma: /t/sandocall (y /t/sando-call) llevan a /t/pymeatenta, que sigue
+ * siendo el slug real (no se cambia para no tener que reconectar nada).
+ */
+export const ALIAS_SLUG: Record<string, string> = { sandocall: 'pymeatenta', 'sando-call': 'pymeatenta' };
+
+/** Si el path usa un alias, la URL equivalente con el slug real (para redirigir); si no, null. */
+export function destinoAlias(loc: { pathname: string; search?: string; hash?: string } = window.location): string | null {
+  const m = RE.exec(loc.pathname);
+  const real = m && ALIAS_SLUG[m[1].toLowerCase()];
+  return real ? `/t/${real}${m[2] || ''}${loc.search || ''}${loc.hash || ''}` : null;
+}
+
 /** Último tenant usado en este navegador (para el host compartido sin /t/<slug>). */
 export const ULTIMO_TENANT = 'pa_ultimo_tenant';

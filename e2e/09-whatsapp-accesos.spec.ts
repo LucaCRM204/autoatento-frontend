@@ -1,6 +1,6 @@
 import { test, expect, datos, URL_CRM, irA } from './ayudas';
 
-/** WhatsApp de una cuenta con el bot de PymeAtenta: sin contraseña aparte, por rol, y link de vinculación. */
+/** WhatsApp de una cuenta con el bot de Sando Call: sin contraseña aparte, por rol, y link de vinculación. */
 test.describe.serial('WhatsApp de la cuenta', () => {
   test('el dueño conecta el WhatsApp desde su CRM y el link de vinculación muestra el QR y sirve una vez', async ({ page, browser }) => {
     const { wa, password } = datos();

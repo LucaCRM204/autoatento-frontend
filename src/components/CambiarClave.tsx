@@ -1,5 +1,5 @@
 /**
- * Elegir una contraseña nueva cuando hay que cambiarla (la puso otro, o el dueño / PymeAtenta pidió que
+ * Elegir una contraseña nueva cuando hay que cambiarla (la puso otro, o el dueño / Sando Call pidió que
  * la cambie). Hasta cambiarla, el CRM no deja hacer otra cosa. También sirve para "Cambiar mi contraseña".
  */
 import { useState, type FormEvent } from 'react';

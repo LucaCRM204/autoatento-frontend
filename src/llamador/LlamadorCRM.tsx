@@ -1,5 +1,5 @@
 /**
- * Llamador IA dentro del CRM (módulo "llamador"): campañas de llamadas con IA para recuperar leads
+ * Sando Call · Llamadas con IA dentro del CRM (módulo "llamador"): campañas de llamadas con IA para recuperar leads
  * fríos, simulador (texto y voz, sin discar) y cumplimiento legal (Registro No Llame, "no llamar más",
  * horarios, registro de llamadas).
  */
@@ -20,7 +20,7 @@ export default function LlamadorCRM() {
   const [p, setP] = useState<P>('campanias');
   const [abierta, setAbierta] = useState<number | null>(null);
   const cargar = useCallback(async () => {
-    try { setRes(await llamador.resumen()); setError(''); } catch (e) { setError(mensajeDeError(e, 'No se pudo cargar el Llamador IA')); }
+    try { setRes(await llamador.resumen()); setError(''); } catch (e) { setError(mensajeDeError(e, 'No se pudieron cargar las Llamadas con IA')); }
   }, []);
   useEffect(() => { cargar(); }, [cargar]);
 
@@ -29,7 +29,7 @@ export default function LlamadorCRM() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-2xl font-bold text-gray-900">Llamador IA</h2>
+          <h2 className="text-2xl font-bold text-gray-900">Sando Call · Llamadas con IA</h2>
           <p className="text-sm text-gray-500">Llamadas con IA para recuperar leads fríos: el resultado queda en el CRM.</p>
         </div>
         <div className="flex gap-1 rounded-lg bg-gray-100 p-1">
@@ -43,10 +43,10 @@ export default function LlamadorCRM() {
       {!res && !error && <p className="text-sm text-gray-500">Cargando…</p>}
       {res && (
         <>
-          {!res.proveedor.configurado && <Aviso tipo="alerta">Las llamadas reales todavía no están habilitadas para tu cuenta (lo configura PymeAtenta). Mientras tanto podés armar campañas y probar el agente en el Simulador.</Aviso>}
+          {!res.proveedor.configurado && <Aviso tipo="alerta">Las llamadas reales todavía no están habilitadas para tu cuenta (lo configura Sando Call). Mientras tanto podés armar campañas y probar el agente en el Simulador.</Aviso>}
           {res.cuenta.modo_prueba && res.proveedor.configurado && <Aviso>Modo prueba: por ahora solo se llama a los números de prueba ({res.cuenta.numeros_prueba.map((n) => n.formato).join(', ') || 'ninguno cargado'}).</Aviso>}
           {!res.cumplimiento.registro.vigente && <Aviso tipo="alerta">{res.cumplimiento.registro.motivo}. Sin eso ninguna campaña arranca (Ley 26.951). <button type="button" className="underline" onClick={() => setP('cumplimiento')}>Subirlo</button></Aviso>}
-          {res.gasto_mes.tope_alcanzado && <Aviso tipo="error">Se llegó al tope de gasto del mes: las campañas quedaron pausadas. Hablá con PymeAtenta para ampliarlo.</Aviso>}
+          {res.gasto_mes.tope_alcanzado && <Aviso tipo="error">Se llegó al tope de gasto del mes: las campañas quedaron pausadas. Hablá con Sando Call para ampliarlo.</Aviso>}
           {p === 'campanias' && !abierta && (
             <>
               <div className="grid grid-cols-2 gap-2 md:grid-cols-6">

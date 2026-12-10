@@ -212,8 +212,8 @@ function Configuracion({ c, res, onGuardada }: { c: Campania; res: Resumen; onGu
       <Tarjeta titulo="Configuración">
         <div className="grid gap-3 md:grid-cols-3">
           <Campo t="Nombre"><input className={input} value={f.nombre} onChange={(e) => set('nombre', e.target.value)} /></Campo>
-          <Campo t="Voz"><select className={input} value={f.voz || ''} onChange={(e) => set('voz', e.target.value || null)}>{res.cuenta.voces.length ? res.cuenta.voces.map((v) => <option key={v.id} value={v.id}>{v.nombre}</option>) : <option value="">La de PymeAtenta</option>}</select></Campo>
-          <Campo t="Número saliente"><select className={input} value={f.numero_saliente || ''} onChange={(e) => set('numero_saliente', e.target.value || null)}>{res.cuenta.numeros_salientes.length ? res.cuenta.numeros_salientes.map((n) => <option key={n.numero} value={n.numero}>{n.formato}</option>) : <option value="">Lo habilita PymeAtenta</option>}</select></Campo>
+          <Campo t="Voz"><select className={input} value={f.voz || ''} onChange={(e) => set('voz', e.target.value || null)}>{res.cuenta.voces.length ? res.cuenta.voces.map((v) => <option key={v.id} value={v.id}>{v.nombre}</option>) : <option value="">La de Sando Call</option>}</select></Campo>
+          <Campo t="Número saliente"><select className={input} value={f.numero_saliente || ''} onChange={(e) => set('numero_saliente', e.target.value || null)}>{res.cuenta.numeros_salientes.length ? res.cuenta.numeros_salientes.map((n) => <option key={n.numero} value={n.numero}>{n.formato}</option>) : <option value="">Lo habilita Sando Call</option>}</select></Campo>
           <Campo t="Llamadas simultáneas"><input type="number" min={1} max={res.cuenta.max_simultaneas} className={input} value={f.simultaneas} onChange={(e) => set('simultaneas', e.target.value)} /></Campo>
           <Campo t="Intentos por número" ayuda="Máximo 3, cada uno en una franja distinta (mañana, tarde, noche)."><input type="number" min={1} max={3} className={input} value={f.max_intentos} onChange={(e) => set('max_intentos', e.target.value)} /></Campo>
           <Campo t="Duración máxima (minutos)"><input type="number" min={1} max={10} className={input} value={Math.round(f.max_duracion_seg / 60)} onChange={(e) => set('max_duracion_seg', Number(e.target.value) * 60)} /></Campo>
@@ -240,7 +240,7 @@ function LlamadaPrueba({ id, res, onLlamo }: { id: number; res: Resumen; onLlamo
   const [llamando, setLlamando] = useState(false);
   return (
     <Tarjeta titulo="Llamada de prueba">
-      <p className="mb-2 text-sm text-gray-600">Una llamada real, solo a un número de prueba cargado por PymeAtenta. Respeta el horario y el tope de gasto.</p>
+      <p className="mb-2 text-sm text-gray-600">Una llamada real, solo a un número de prueba cargado por Sando Call. Respeta el horario y el tope de gasto.</p>
       <div className="flex flex-wrap gap-2">
         <select className={`${input} w-56`} value={numero} onChange={(e) => setNumero(e.target.value)}>{res.cuenta.numeros_prueba.map((n) => <option key={n.numero} value={n.numero}>{n.formato}</option>)}</select>
         <Boton disabled={llamando || !numero} onClick={async () => { setLlamando(true); try { const r = await llamador.prueba(id, numero); avisar(r.mensaje, 'ok'); onLlamo(); } catch (e) { avisar(mensajeDeError(e), 'error'); } finally { setLlamando(false); } }}>📞 Llamar ahora</Boton>

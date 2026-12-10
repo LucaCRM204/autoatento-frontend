@@ -1,5 +1,5 @@
 /**
- * Panel superadmin → Llamador IA.
+ * Panel superadmin → Sando Call · Llamadas con IA.
  *  - Vista global (/superadmin/llamador): proveedor configurado o no, tarifas, minutos, gasto y costo real por minuto de cada cuenta.
  *  - Pestaña del tenant (TenantLlamador): alta del producto, números salientes, voces, tope mensual, modo prueba,
  *    números de prueba, consumo, campañas, llamadas (con grabación) y llamada de prueba.
@@ -46,7 +46,7 @@ export function LlamadorGlobal() {
   if (!d) return <p className="text-sm text-slate-500">Cargando…</p>;
   return (
     <div className="space-y-5">
-      <h1 className="text-2xl font-bold text-slate-900">Llamador IA</h1>
+      <h1 className="text-2xl font-bold text-slate-900">Sando Call · Llamadas con IA</h1>
       <div className="grid gap-5 lg:grid-cols-2">
         <Card titulo="Proveedor y variables">
           <div className="space-y-2 text-sm">
@@ -69,7 +69,7 @@ export function LlamadorGlobal() {
         </Card>
       </div>
       <Card titulo="Cuentas">
-        {!d.cuentas.length ? <p className="text-sm text-slate-500">Ninguna cuenta tiene el Llamador IA. Se da de alta desde el tenant → pestaña Llamador IA.</p> : (
+        {!d.cuentas.length ? <p className="text-sm text-slate-500">Ninguna cuenta tiene Llamadas con IA. Se da de alta desde el tenant → pestaña Llamadas con IA.</p> : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-slate-500 border-b"><th className="py-2">Cuenta</th><th>Estado</th><th>Llamadas</th><th>Minutos</th><th>Gasto</th><th>Tope</th><th>US$/min real</th></tr></thead>
@@ -138,9 +138,9 @@ export function TenantLlamador({ t }: { t: Tenant }) {
   const prov = d.proveedores.find((p) => p.nombre === d.config.proveedor);
   return (
     <div className="space-y-5">
-      <Card titulo="Llamador IA" accion={<Button variante={d.activo ? 'peligro' : 'primario'} disabled={guardando} onClick={() => guardar({ activo: !d.activo })}>{d.activo ? 'Apagar' : 'Dar de alta'}</Button>}>
+      <Card titulo="Sando Call · Llamadas con IA" accion={<Button variante={d.activo ? 'peligro' : 'primario'} disabled={guardando} onClick={() => guardar({ activo: !d.activo })}>{d.activo ? 'Apagar' : 'Dar de alta'}</Button>}>
         <div className="space-y-2 text-sm">
-          <p>{d.activo ? 'La cuenta tiene el Llamador IA (lo ven el dueño, admin y gerentes en el CRM).' : 'La cuenta no tiene el Llamador IA.'}</p>
+          <p>{d.activo ? 'La cuenta tiene Llamadas con IA (lo ven el dueño, admin y gerentes en el CRM).' : 'La cuenta no tiene Llamadas con IA.'}</p>
           {prov && !prov.configurado && <Aviso tipo="error">{prov.titulo} no está configurado: falta {prov.faltantes.join(', ')} en Railway. Se puede usar el Simulador, pero no se disca.</Aviso>}
           {d.activo && !d.tablas && <Aviso tipo="error">Falta aplicar la migración 017_llamador en la base de esta cuenta (Base y migraciones).</Aviso>}
           {d.registro && !d.registro.vigente && <Aviso>Registro No Llame: {d.registro.motivo}</Aviso>}

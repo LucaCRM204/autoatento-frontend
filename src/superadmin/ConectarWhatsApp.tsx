@@ -1,5 +1,5 @@
 /**
- * WhatsApp del bot de PymeAtenta para un tenant: estado, QR para escanear,
+ * WhatsApp del bot de Sando Call para un tenant: estado, QR para escanear,
  * Conectar / Desconectar y la key whatsapp-bot (se genera sola al conectar).
  * El QR se renueva cada ~20 s: mientras se espera, se consulta cada 3 s.
  */
@@ -94,7 +94,7 @@ export default function ConectarWhatsApp({ t, onCambio }: { t: Tenant; onCambio:
     return <Aviso>Este tenant usa su propio bot (wa_bot_url en Configuración). El WhatsApp se conecta desde ese bot, no desde acá.</Aviso>;
   }
   if (!d.configurado) {
-    return <Aviso tipo="error">Falta configurar el bot de PymeAtenta en el backend (variables PYMEATENTA_BOT_URL y PYMEATENTA_BOT_SECRET).</Aviso>;
+    return <Aviso tipo="error">Falta configurar el bot de Sando Call en el backend (variables PYMEATENTA_BOT_URL y PYMEATENTA_BOT_SECRET).</Aviso>;
   }
   const e = d.estado;
   const et = ETIQUETA[e?.alcanzable === false ? 'sin_respuesta' : estado] || ETIQUETA.desconectado;
@@ -178,7 +178,7 @@ function LinkVinculo({ t }: { t: Tenant }) {
       setLink(r.data.link);
       if (r.data.envio) {
         setMsg(r.data.envio.enviado
-          ? { tipo: 'ok', texto: r.data.envio.simulado ? 'Teléfono de prueba: no se mandó nada (simulado).' : `Enviado por WhatsApp al +${r.data.envio.telefono} desde el número de PymeAtenta.` }
+          ? { tipo: 'ok', texto: r.data.envio.simulado ? 'Teléfono de prueba: no se mandó nada (simulado).' : `Enviado por WhatsApp al +${r.data.envio.telefono} desde el número de Sando Call.` }
           : { tipo: 'error', texto: `${r.data.envio.error}. Copiá el link de abajo y mandalo a mano.` });
       }
     } catch (e) {

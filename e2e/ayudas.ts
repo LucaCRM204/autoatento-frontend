@@ -15,7 +15,7 @@ export type DatosE2E = {
   mailArchivo: string;
   /** Graph API de Meta falsa (testing/graphFalsa.js del backend) y los datos de la app de prueba. */
   meta: { graph: string; pagina: string; token: string; secreto: string; verificar: string };
-  /** Cuenta con el bot de PymeAtenta (sin bot propio) y el bot falso (testing/botFalso.js del backend). */
+  /** Cuenta con el bot de Sando Call (sin bot propio) y el bot falso (testing/botFalso.js del backend). */
   wa: { slug: string; id: number; bot: string };
   /** Cuentas Atiendex: con la demo de barbería y recién creada (asistente de alta). */
   atx: { slug: string; id: number };

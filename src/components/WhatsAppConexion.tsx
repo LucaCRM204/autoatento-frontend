@@ -1,5 +1,5 @@
 /**
- * CRM → WhatsApp (cuentas con el bot de PymeAtenta). Sin contraseña aparte: entran dueño, admin y gerentes.
+ * CRM → WhatsApp (cuentas con el bot de Sando Call). Sin contraseña aparte: entran dueño, admin y gerentes.
  *   - Estado del número, QR para conectar (se renueva solo) y desconectar (dueño o admin, con confirmación).
  *   - Link de vinculación: para que otra persona (ej. quien tiene el teléfono del negocio) escanee el QR
  *     sin entrar al CRM. Un solo uso, vence en 1 hora.
@@ -81,7 +81,7 @@ export default function WhatsAppConexion() {
   if (error) return <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>;
   if (!d) return <p className="text-sm text-gray-500">Cargando…</p>;
   if (!d.disponible) {
-    return <div className="rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-700">El WhatsApp de esta cuenta lo administra PymeAtenta. Escribinos si necesitás conectarlo o cambiar el número.</div>;
+    return <div className="rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-700">El WhatsApp de esta cuenta lo administra Sando Call. Escribinos si necesitás conectarlo o cambiar el número.</div>;
   }
   const et = ETIQUETA[estado] || ETIQUETA.desconectado;
 
@@ -103,7 +103,7 @@ export default function WhatsAppConexion() {
               <p className="text-center text-sm text-gray-600">En el teléfono del negocio: WhatsApp → <b>Dispositivos vinculados</b> → <b>Vincular un dispositivo</b> y escaneá este código. Se renueva solo.</p>
             </div>
           )}
-          {estado === 'sin_respuesta' && <p className="text-sm text-red-700">El bot de WhatsApp no responde. Avisale a PymeAtenta.</p>}
+          {estado === 'sin_respuesta' && <p className="text-sm text-red-700">El bot de WhatsApp no responde. Avisale a Sando Call.</p>}
           {['desconectado', 'cerrada'].includes(estado) && (
             <p className="text-sm text-gray-600">Tocá <b>Conectar</b>: aparece un QR y lo escaneás con el WhatsApp del negocio. Si no tenés el teléfono a mano, mandale un link de vinculación a quien lo tenga.</p>
           )}
@@ -116,7 +116,7 @@ export default function WhatsAppConexion() {
               <button type="button" onClick={desconectar} disabled={ocupado} className="px-4 py-2 rounded-lg border border-red-200 text-red-700 text-sm hover:bg-red-50 disabled:opacity-50">Desconectar</button>
             )}
           </div>
-          <p className="text-xs text-gray-500">Si se desconecta, te avisamos acá en el CRM (campana) y a PymeAtenta.</p>
+          <p className="text-xs text-gray-500">Si se desconecta, te avisamos acá en el CRM (campana) y a Sando Call.</p>
         </section>
         <LinkVinculacion />
       </div>

@@ -37,7 +37,7 @@ import {
 import { hayVueltaOAuth } from "./atiendex/oauth";
 // Turnos (Atiendex) dentro del CRM: se carga solo si la cuenta tiene agenda
 const TurnosCRM = lazy(() => import("./atiendex/TurnosCRM"));
-// Llamador IA (llamadas con IA para recuperar leads fríos): solo si la cuenta tiene el módulo
+// Sando Call · Llamadas con IA (llamadas con IA para recuperar leads fríos): solo si la cuenta tiene el módulo
 const LlamadorCRM = lazy(() => import("./llamador/LlamadorCRM"));
 import MiCuentaFacturacion from "./components/MiCuentaFacturacion";
 import BannerCobranza from "./components/BannerCobranza";
@@ -617,7 +617,7 @@ useEffect(() => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
 }, []);
 
-// "Entrar como owner" desde el panel de PymeAtenta: TenantProvider deja la
+// "Entrar como owner" desde el panel de Sando Call: TenantProvider deja la
 // sesión en sessionStorage (aa_imp) y acá se inicia como un login normal.
 useEffect(() => {
   const imp = sessionStorage.getItem("aa_imp");
@@ -2678,7 +2678,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
     { key: "tareas", label: "Mis Tareas", Icon: Bell, badge: tareasPendientes.filter(t => !t.completada && t.prioridad === 'alta' && (currentUser?.role !== 'vendedor' || t.asignadoA === currentUser?.id)).length },
     { key: "calendar", label: "Agenda", Icon: Calendar },
     ...(modulo("agenda") ? [{ key: "turnos", label: "Turnos (Atiendex)", Icon: CalendarCheck }] : []),
-    ...(modulo("llamador") && (isOwner() || ["director", "gerente"].includes(rolActual)) ? [{ key: "llamador", label: "Llamador IA", Icon: PhoneOutgoing }] : []),
+    ...(modulo("llamador") && (isOwner() || ["director", "gerente"].includes(rolActual)) ? [{ key: "llamador", label: "Llamadas con IA", Icon: PhoneOutgoing }] : []),
     ...(modulo("ranking") ? [{ key: "ranking", label: "Ranking", Icon: Trophy }] : []),
     
     // Gestión de Metas

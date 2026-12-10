@@ -130,7 +130,7 @@ function DatosCliente({ t, f, onGuardado }: { t: Tenant; f: Datos['datos']; onGu
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <Field label="Tipo de cuenta" ayuda={esCliente ? 'Se factura y cuenta en las métricas' : 'No se factura ni cuenta en cobranzas, mora, métricas ni monotributo'}>
           <Select value={v.tipo_cuenta} onChange={(e) => setV({ ...v, tipo_cuenta: e.target.value as typeof v.tipo_cuenta, no_facturar: e.target.value !== 'cliente' ? true : v.no_facturar })}>
-            <option value="cliente">Cliente</option><option value="demo">Demo de ventas</option><option value="interno">Interna (PymeAtenta)</option><option value="prueba">Prueba</option>
+            <option value="cliente">Cliente</option><option value="demo">Demo de ventas</option><option value="interno">Interna (Sando Call)</option><option value="prueba">Prueba</option>
           </Select>
         </Field>
         {esCliente && <label className="flex items-center gap-2 self-end pb-2 text-sm text-slate-700"><input type="checkbox" checked={v.no_facturar} onChange={(e) => setV({ ...v, no_facturar: e.target.checked })} /> No facturar por ahora</label>}

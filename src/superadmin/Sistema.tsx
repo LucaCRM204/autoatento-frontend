@@ -98,7 +98,7 @@ export default function Sistema() {
         <p className="mb-3 text-sm font-medium text-slate-800">{d.whatsapp.resumen}</p>
         {d.whatsapp.casa && (
           <div className="mb-3 space-y-1 rounded-lg bg-slate-50 p-3 text-sm">
-            <p className="flex items-center gap-2 font-medium text-slate-800"><Semaforo color={d.whatsapp.casa.conectado ? 'verde' : 'amarillo'} chico />Número de PymeAtenta: {d.whatsapp.casa.conectado ? 'conectado' : (d.whatsapp.casa.estado || 'sin conectar').replace('_', ' ')}</p>
+            <p className="flex items-center gap-2 font-medium text-slate-800"><Semaforo color={d.whatsapp.casa.conectado ? 'verde' : 'amarillo'} chico />Número de Sando Call: {d.whatsapp.casa.conectado ? 'conectado' : (d.whatsapp.casa.estado || 'sin conectar').replace('_', ' ')}</p>
             <Fila k="Avisos para vos" v={`${d.whatsapp.casa.avisos}${d.whatsapp.casa.avisos_en_cola ? ` · ${d.whatsapp.casa.avisos_en_cola} en espera` : ''}`} />
             <Fila k="Avisos de cobro por WhatsApp" v={d.whatsapp.casa.cobranzas_whatsapp ? 'activados' : 'apagados (COBRANZAS_WHATSAPP)'} />
             <button type="button" className="text-xs text-blue-600 underline" onClick={() => ir('/bot')}>Ir al Bot de WhatsApp</button>

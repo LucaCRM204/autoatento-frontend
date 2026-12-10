@@ -110,10 +110,10 @@ test.describe.serial('cobranzas', () => {
     expect(await desbordes(page)).toEqual([]);
   });
 
-  test('Bot de WhatsApp de PymeAtenta: ajustes, entrenamiento y chats se ven y se guardan', async ({ page }) => {
+  test('Bot de WhatsApp de Sando Call: ajustes, entrenamiento y chats se ven y se guardan', async ({ page }) => {
     await entrarPanel(page);
     await page.getByRole('button', { name: 'Bot de WhatsApp' }).click();
-    await expect(page.getByRole('heading', { name: 'Bot de WhatsApp de PymeAtenta' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Bot de WhatsApp de Sando Call' })).toBeVisible();
     for (const t of ['Conexión', 'Avisos para vos', 'Ajustes', 'Entrenamiento', 'De dónde viene el prospecto', 'Probar el bot', 'Chats']) {
       await expect(page.getByRole('heading', { name: t, exact: true })).toBeVisible();
     }
@@ -133,7 +133,7 @@ test.describe.serial('cobranzas', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await entrarPanel(page);
     await page.goto(`${URL_CRM()}/superadmin/bot`);
-    await expect(page.getByRole('heading', { name: 'Bot de WhatsApp de PymeAtenta' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Bot de WhatsApp de Sando Call' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Entrenamiento' })).toBeVisible();
     expect(await desbordes(page)).toEqual([]);
   });

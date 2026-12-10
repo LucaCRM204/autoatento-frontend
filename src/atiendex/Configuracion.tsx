@@ -206,7 +206,7 @@ function ProfesionalForm({ res, p, onClose, onListo }: { res: Resumen; p: Profes
         {p && (
           <div className="rounded-xl border border-atx-borde p-3">
             <p className="font-medium">Google Calendar (opcional)</p>
-            {!res.integraciones.google.disponible ? <p className="text-sm text-atx-suave">Todavía no está habilitado: lo activa PymeAtenta.</p>
+            {!res.integraciones.google.disponible ? <p className="text-sm text-atx-suave">Todavía no está habilitado: lo activa Sando Call.</p>
               : g ? (
                 <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-sm">
                   <span>Conectado{g.cuenta ? ` a ${g.cuenta}` : ''}{g.estado === 'error' ? ` · con error: ${g.error || 'volvé a conectarlo'}` : ''}</span>
@@ -433,7 +433,7 @@ function Cobros({ res, onCambio }: { res: Resumen; onCambio: () => void }) {
       </Tarjeta>
       <Tarjeta titulo="Google Calendar">
         <p className="text-sm text-atx-suave">Cada profesional puede conectar su Google Calendar desde Equipo y horarios: sus turnos se copian ahí, y lo que tenga ocupado en su calendario no se ofrece.</p>
-        {!res.integraciones.google.disponible && <p className="mt-2 text-sm">Todavía no está habilitado: lo activa PymeAtenta.</p>}
+        {!res.integraciones.google.disponible && <p className="mt-2 text-sm">Todavía no está habilitado: lo activa Sando Call.</p>}
       </Tarjeta>
     </div>
   );

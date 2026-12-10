@@ -1,4 +1,4 @@
-/** Piezas chicas de las pantallas del Llamador IA (tema claro del CRM). */
+/** Piezas chicas de las pantallas de Sando Call · Llamadas con IA (tema claro del CRM). */
 import type { ReactNode, ButtonHTMLAttributes } from 'react';
 
 export function Tarjeta({ titulo, children, extra }: { titulo?: ReactNode; children: ReactNode; extra?: ReactNode }) {

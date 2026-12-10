@@ -55,7 +55,7 @@ export function useRealtime(options: UseRealtimeOptions = {}) {
     newSocket.on('disconnect', () => setIsConnected(false));
     newSocket.on('connect_error', () => setIsConnected(false));
 
-    // El panel de PymeAtenta suspendió o dio de baja la cuenta
+    // El panel de Sando Call suspendió o dio de baja la cuenta
     newSocket.on('tenant:estado', (data: { estado: string; mensaje?: string }) => {
       if (data?.estado !== 'activo') avisarSuspendido(data?.mensaje);
     });

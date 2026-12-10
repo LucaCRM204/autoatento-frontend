@@ -1,7 +1,7 @@
 /**
  * Atiendex: la app de las cuentas de turnos (producto "atiendex": agenda + bot recepcionista, sin el
  * embudo de ventas del CRM). Tema propio: fondo oscuro, rojo #E63946, Outfit + Space Mono.
- * Mismo login, sesión, cobranzas y accesos que el CRM de PymeAtenta.
+ * Mismo login, sesión, cobranzas y accesos que el CRM de Sando Call.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { BarChart3, Bot, CalendarDays, CreditCard, LogOut, Menu, MessageCircle, Settings, Shield, Users, X } from 'lucide-react';
@@ -110,7 +110,7 @@ export default function AtiendexApp() {
           {loginError && <p role="alert" className="rounded-xl border border-atx-rojo/50 bg-atx-rojo/10 px-3 py-2 text-sm">{loginError}</p>}
           <Boton type="submit" className="w-full" disabled={entrando}>{entrando ? 'Entrando…' : 'Iniciar sesión'}</Boton>
           <button type="button" className="w-full text-sm text-atx-suave hover:text-atx-texto" onClick={() => { window.location.href = `${prefijoTenant()}/restablecer`; }}>¿Olvidaste tu contraseña?</button>
-          <div className="flex justify-center"><span className="atx-hoja rounded-full px-3 py-1"><PoweredBy /></span></div>
+          <div className="flex justify-center"><span className="atx-hoja rounded-full px-3 py-1"><PoweredBy producto="Atiendex" /></span></div>
         </form>
       </div>
     );
@@ -187,7 +187,7 @@ function Escritorio({ usuario, onSalir, tenantNombre, tenantSlug }: { usuario: U
         <LogoAtiendex size={34} />
         <div className="min-w-0">
           <div className="truncate font-bold leading-tight">{tenantNombre}</div>
-          <div className="text-xs text-atx-suave">atiendex</div>
+          <div className="text-xs text-atx-suave">Atiendex, de Sando Call</div>
         </div>
       </div>
       {nav.map(({ k, t, I }) => (

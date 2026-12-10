@@ -1,7 +1,7 @@
 /**
  * Configuración > IA (dueño / admin): respuestas de IA del mes, "Pedir más
  * respuestas" y la información del negocio que usan el bot y el agente.
- * Prender/apagar la IA, el modelo, el cupo y los prompts los define PymeAtenta.
+ * Prender/apagar la IA, el modelo, el cupo y los prompts los define Sando Call.
  */
 import { useEffect, useState } from 'react';
 import { api } from '../api';
@@ -32,7 +32,7 @@ export default function IaDelNegocio() {
       {ia && <Respuestas ia={ia} onPedido={cargar} />}
       <p className="text-sm text-gray-600">Lo que el bot sabe de tu negocio (qué vendés, precios, horarios, preguntas frecuentes, tono) se carga en <b>Configuración → Entrenamiento del bot</b>.</p>
       <p className="text-xs text-gray-500">
-        Prender o apagar la IA, el modelo, el cupo mensual y las instrucciones base del bot y del agente los configura PymeAtenta.
+        Prender o apagar la IA, el modelo, el cupo mensual y las instrucciones base del bot y del agente los configura Sando Call.
         Si necesitás cambiar algo de eso, escribinos.
       </p>
     </div>
@@ -66,7 +66,7 @@ function Respuestas({ ia, onPedido }: { ia: EstadoIa; onPedido: () => void }) {
         {ia.pedido_pendiente ? (
           <p className="text-sm text-gray-700">
             Pediste {ia.pedido_pendiente.respuestas ? `${fmt(ia.pedido_pendiente.respuestas)} respuestas más` : 'más respuestas'} el{' '}
-            {new Date(ia.pedido_pendiente.creado).toLocaleDateString('es-AR')}. PymeAtenta te contacta para habilitarlas.
+            {new Date(ia.pedido_pendiente.creado).toLocaleDateString('es-AR')}. Sando Call te contacta para habilitarlas.
           </p>
         ) : abierto ? (
           <PedirMas ia={ia} onCancelar={() => setAbierto(false)} onListo={() => { setAbierto(false); onPedido(); }} />
@@ -116,7 +116,7 @@ function PedirMas({ ia, onCancelar, onListo }: { ia: EstadoIa; onCancelar: () =>
         <label htmlFor="ia-pedido-msg" className="block text-sm font-medium text-gray-700 mb-1">Comentario (opcional)</label>
         <textarea id="ia-pedido-msg" className={input} rows={2} maxLength={1000} value={mensaje} onChange={(e) => setMensaje(e.target.value)} />
       </div>
-      <p className="text-xs text-gray-500">No se cobra nada acá: PymeAtenta te contacta para coordinar el pago y habilitarlas.</p>
+      <p className="text-xs text-gray-500">No se cobra nada acá: Sando Call te contacta para coordinar el pago y habilitarlas.</p>
       {error && <p className="text-sm text-red-600">{error}</p>}
       <div className="flex gap-2">
         <button disabled={enviando} onClick={enviar} className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-50">

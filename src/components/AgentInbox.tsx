@@ -30,7 +30,7 @@ type Config = {
   whatsapp_automatico: boolean;
   max_acciones_corrida: number;
   instrucciones_extra: string;
-  /** La IA del tenant está apagada desde el panel de PymeAtenta. */
+  /** La IA del tenant está apagada desde el panel de Sando Call. */
   apagada_por_plataforma?: boolean;
 };
 
@@ -273,7 +273,7 @@ export default function AgentInbox({ currentUser, onAbrirLead }: Props) {
               <h1 className="text-xl font-semibold text-slate-900">Agente IA</h1>
               <p className="text-sm text-slate-500">
                 {status?.config.apagada_por_plataforma
-                  ? 'La IA de tu cuenta está pausada. Escribinos a PymeAtenta para volver a activarla.'
+                  ? 'La IA de tu cuenta está pausada. Escribinos a Sando Call para volver a activarla.'
                   : <>Modo {modoActual?.label.toLowerCase()}. {modoActual?.detalle}</>}
               </p>
               <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
@@ -285,7 +285,7 @@ export default function AgentInbox({ currentUser, onAbrirLead }: Props) {
                 {!status?.api_key && (
                   <span className="inline-flex items-center gap-1 text-red-600">
                     <AlertTriangle size={12} />
-                    La IA todavía no está configurada para tu cuenta: escribinos a PymeAtenta
+                    La IA todavía no está configurada para tu cuenta: escribinos a Sando Call
                   </span>
                 )}
               </div>
@@ -610,7 +610,7 @@ function Ajustes({ config, onGuardado }: { config: Config; onGuardado: (msg: str
     setGuardando(true);
     setErr(null);
     try {
-      // 'off' no lo elige el dueño (lo decide PymeAtenta): si está apagado, se guardan los demás ajustes
+      // 'off' no lo elige el dueño (lo decide Sando Call): si está apagado, se guardan los demás ajustes
       const { mode, apagada_por_plataforma: _p, ...resto } = f;
       void _p;
       await api.put('/agent/config', {
@@ -648,7 +648,7 @@ function Ajustes({ config, onGuardado }: { config: Config; onGuardado: (msg: str
       <fieldset>
         <legend className="text-sm font-semibold text-slate-900">Modo</legend>
         {config.apagada_por_plataforma && (
-          <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">La IA de tu cuenta está pausada por PymeAtenta. El modo que elijas se aplica cuando se reactive.</p>
+          <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">La IA de tu cuenta está pausada por Sando Call. El modo que elijas se aplica cuando se reactive.</p>
         )}
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           {MODOS.filter((m) => m.key !== 'off').map((m) => (

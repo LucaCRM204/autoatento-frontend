@@ -72,7 +72,7 @@ export function problemaSlug(slug: string, reservados: string[] = []): string | 
     return 'Solo minúsculas, números y guiones (máx. 60), sin guion al principio ni al final';
   }
   if (slug.includes('--')) return 'No puede tener dos guiones seguidos';
-  if (reservados.includes(slug)) return `"${slug}" está reservado para PymeAtenta`;
+  if (reservados.includes(slug)) return `"${slug}" está reservado para Sando Call`;
   return null;
 }
 

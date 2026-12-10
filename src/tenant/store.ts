@@ -42,7 +42,7 @@ export const API_BASE: string = (import.meta.env.VITE_API_URL || 'http://localho
 /** Raíz del backend (para Socket.io, que no va bajo /api). */
 export const BACKEND_ROOT: string = API_BASE.replace(/\/api$/, '');
 
-export const DEFAULT_COLOR = '#ff4f00';
+export const DEFAULT_COLOR = '#0057FF';
 
 let actual: TenantInfo | null = null;
 
