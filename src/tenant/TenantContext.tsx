@@ -53,12 +53,12 @@ function capturarImpersonacion() {
 }
 
 function aplicarBranding(t: TenantInfo) {
-  const nombre = t.branding?.nombre || 'Sando Call';
+  const nombre = t.branding?.nombre || 'Alluma CRM';
   const atiendex = t.producto === 'atiendex';
   document.title = `${nombre} · ${atiendex ? 'Atiendex' : 'CRM'}`;
   const color = t.branding?.color_primario || DEFAULT_COLOR;
   document.documentElement.style.setProperty('--color-primario', color);
-  const icono = t.branding?.favicon_url || t.branding?.logo_url || (atiendex ? '/atiendex.svg' : '/favicon.png');
+  const icono = t.branding?.favicon_url || t.branding?.logo_url || (atiendex ? '/atiendex.svg' : '/alluma-mark.svg');
   let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if (!link) {
     link = document.createElement('link');
@@ -152,7 +152,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     return {
       tenant: t,
       modulo: (m) => !!t.modulos?.[m],
-      nombreMarca: t.branding?.nombre || t.nombre || 'Sando Call',
+      nombreMarca: t.branding?.nombre || t.nombre || 'Alluma CRM',
       recargar: () => setRecarga((n) => n + 1),
     };
   }, [estado]);
@@ -169,7 +169,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
   if (estado.tipo === 'suspendido') {
     return (
       <Pantalla tenant={estado.tenant} titulo="Cuenta suspendida"
-        texto={estado.mensaje || 'Esta cuenta está suspendida. Contactá a Sando Call para reactivarla.'} />
+        texto={estado.mensaje || 'Esta cuenta está suspendida. Contactá al administrador de Alluma CRM para reactivarla.'} />
     );
   }
   return (
@@ -180,7 +180,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** Aviso fijo cuando se entró como owner desde el panel de Sando Call. */
+/** Aviso fijo cuando se entró como owner desde el panel de Alluma CRM. */
 function BannerSoporte() {
   const [imp, setImp] = useState<string | null>(null);
   useEffect(() => {
@@ -200,7 +200,7 @@ function BannerSoporte() {
   if (!imp) return null;
   return (
     <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-[9999] bg-amber-500 text-white text-xs sm:text-sm px-4 py-2 rounded-full shadow-lg">
-      Modo soporte: entraste como owner desde Sando Call ({imp})
+      Modo soporte: entraste como owner desde Alluma CRM ({imp})
     </div>
   );
 }

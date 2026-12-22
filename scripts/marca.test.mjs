@@ -1,5 +1,5 @@
 /**
- * Marca: la plataforma es Sando Call. Falla si el nombre anterior aparece en algún texto del frontend
+ * Marca: la plataforma es Alluma CRM. Falla si un nombre anterior (PymeAtenta o Sando Call) aparece en algún texto del frontend
  * (pantallas, login, menú, títulos, avisos) o en el bundle ya armado (dist/, si existe).
  * Los identificadores técnicos en minúscula (slug pymeatenta, pymeatenta-app.vercel.app) quedan permitidos.
  *   npm run test:marca
@@ -49,11 +49,20 @@ test('el bundle armado (dist/) tampoco lo tiene', () => {
   assert.deepEqual(h, [], `Quedó el nombre anterior en el build:\n${h.join('\n')}`);
 });
 
+test('"Sando Call" no aparece en lo que ve una concesionaria (solo en la pantalla del bot de ventas del panel)', () => {
+  const permitidos = new Set(['src/superadmin/BotCasa.tsx', 'src/tenant/rutas.ts']);
+  const lista = [...archivos(path.join(RAIZ, 'src'), /\.(tsx?|css|html)$/), path.join(RAIZ, 'index.html')]
+    .filter((f) => !permitidos.has(path.relative(RAIZ, f).replace(/\\/g, '/')));
+  const h = [];
+  for (const f of lista) fs.readFileSync(f, 'utf8').split('\n').forEach((l, i) => { if (/Sando Call|Sando <span/.test(l)) h.push(`${path.relative(RAIZ, f)}:${i + 1}`); });
+  assert.deepEqual(h, []);
+});
+
 test('los archivos de marca están publicados', () => {
-  for (const f of ['favicon.png', 'apple-touch-icon.png', 'sando-mark.png', 'fonts/syne-latin-800-normal.woff2', 'fonts/dm-sans-latin-400-normal.woff2']) {
+  for (const f of ['alluma-mark.svg', 'alluma-mark.png', 'alluma-favicon.png', 'alluma-apple-touch-icon.png', 'fonts/syne-latin-800-normal.woff2', 'fonts/dm-sans-latin-400-normal.woff2']) {
     assert.ok(fs.existsSync(path.join(RAIZ, 'public', f)), `falta public/${f}`);
   }
   const html = fs.readFileSync(path.join(RAIZ, 'index.html'), 'utf8');
-  assert.match(html, /<title>Sando Call<\/title>/);
-  assert.match(html, /href="\/favicon\.png"/);
+  assert.match(html, /<title>Alluma CRM<\/title>/);
+  assert.match(html, /href="\/alluma-mark\.svg"/);
 });

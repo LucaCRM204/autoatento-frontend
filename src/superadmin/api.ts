@@ -72,7 +72,7 @@ export function problemaSlug(slug: string, reservados: string[] = []): string | 
     return 'Solo minúsculas, números y guiones (máx. 60), sin guion al principio ni al final';
   }
   if (slug.includes('--')) return 'No puede tener dos guiones seguidos';
-  if (reservados.includes(slug)) return `"${slug}" está reservado para Sando Call`;
+  if (reservados.includes(slug)) return `"${slug}" está reservado para Alluma CRM`;
   return null;
 }
 
@@ -86,8 +86,6 @@ export const MODULOS: { key: string; nombre: string; ayuda: string }[] = [
   { key: 'ranking', nombre: 'Ranking', ayuda: 'Ranking de vendedores' },
   { key: 'analytics', nombre: 'Análisis diario', ayuda: 'Reportes para dirección' },
   { key: 'asignar_tareas', nombre: 'Asignar tareas', ayuda: 'Tareas de supervisores a vendedores' },
-  { key: 'crm_ventas', nombre: 'Embudo de ventas', ayuda: 'Leads, embudo, metas y ranking (apagado en las cuentas solo Atiendex)' },
-  { key: 'agenda', nombre: 'Agenda de turnos (Atiendex)', ayuda: 'Agenda, recepcionista de turnos, recordatorios y lista de espera' },
 ];
 
 /** Productos que se venden (cada tenant tiene uno). */

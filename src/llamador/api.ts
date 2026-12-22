@@ -1,5 +1,5 @@
 /**
- * Sando Call · Llamadas con IA: llamadas a /api/llamador y tipos.
+ * Llamadas con IA: llamadas a /api/llamador y tipos.
  */
 import { api } from '../api';
 

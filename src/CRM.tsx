@@ -36,7 +36,7 @@ import {
 import { hayVueltaOAuth } from "./atiendex/oauth";
 // Turnos (Atiendex) dentro del CRM: se carga solo si la cuenta tiene agenda
 const TurnosCRM = lazy(() => import("./atiendex/TurnosCRM"));
-// Sando Call · Llamadas con IA (llamadas con IA para recuperar leads fríos): solo si la cuenta tiene el módulo
+// Llamadas con IA (llamadas con IA para recuperar leads fríos): solo si la cuenta tiene el módulo
 const LlamadorCRM = lazy(() => import("./llamador/LlamadorCRM"));
 import { api, AVISO_LOGIN } from "./api";
 import { getTenantSlug } from "./tenant/store";
@@ -614,7 +614,7 @@ useEffect(() => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
 }, []);
 
-// "Entrar como owner" desde el panel de Sando Call: TenantProvider deja la
+// "Entrar como owner" desde el panel de Alluma CRM: TenantProvider deja la
 // sesión en sessionStorage (aa_imp) y acá se inicia como un login normal.
 useEffect(() => {
   const imp = sessionStorage.getItem("aa_imp");

@@ -1,7 +1,7 @@
 /**
  * Atiendex: la app de las cuentas de turnos (producto "atiendex": agenda + bot recepcionista, sin el
  * embudo de ventas del CRM). Tema propio: fondo oscuro, rojo #E63946, Outfit + Space Mono.
- * Mismo login, sesión, cobranzas y accesos que el CRM de Sando Call.
+ * Mismo login, sesión y accesos que el CRM.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { BarChart3, Bot, CalendarDays, CreditCard, LogOut, Menu, MessageCircle, Settings, Shield, Users, X } from 'lucide-react';
@@ -184,7 +184,7 @@ function Escritorio({ usuario, onSalir, tenantNombre, tenantSlug }: { usuario: U
         <LogoAtiendex size={34} />
         <div className="min-w-0">
           <div className="truncate font-bold leading-tight">{tenantNombre}</div>
-          <div className="text-xs text-atx-suave">Atiendex, de Sando Call</div>
+          <div className="text-xs text-atx-suave">Atiendex</div>
         </div>
       </div>
       {nav.map(({ k, t, I }) => (

@@ -6,7 +6,6 @@ import { fecha, lista, toast } from './formato';
 import { ir } from './nav';
 import ListaAuditoria from './ListaAuditoria';
 import TenantIA from './TenantIA';
-import { TenantLlamador } from './Llamador';
 import ConectarMeta from './ConectarMeta';
 import ConectarWhatsApp from './ConectarWhatsApp';
 import TenantUsuarios from './TenantUsuarios';
@@ -15,7 +14,7 @@ import { API_BASE } from '../tenant/store';
 import { mostrarLinkCopiable, AYUDA_INVITACION } from '../components/mostrarLink';
 
 const TABS = [
-  ['resumen', 'Resumen'], ['usuarios', 'Usuarios'], ['general', 'General'], ['branding', 'Branding'], ['modulos', 'Módulos'], ['ia', 'IA'], ['llamador', 'Llamadas con IA'],
+  ['resumen', 'Resumen'], ['usuarios', 'Usuarios'], ['general', 'General'], ['branding', 'Branding'], ['modulos', 'Módulos'], ['ia', 'IA'],
   ['config', 'Configuración'], ['whatsapp', 'WhatsApp'], ['meta', 'Meta'], ['secretos', 'Secretos'], ['base', 'Base y migraciones'], ['uso', 'Uso'], ['auditoria', 'Auditoría'],
 ] as const;
 
@@ -74,7 +73,6 @@ export default function TenantDetalle({ id, tab = 'resumen' }: { id: number; tab
       {activo === 'branding' && <Branding t={t} guardar={guardar} />}
       {activo === 'modulos' && <Modulos t={t} guardar={guardar} />}
       {activo === 'ia' && <TenantIA t={t} />}
-      {activo === 'llamador' && <TenantLlamador t={t} />}
       {activo === 'config' && <Config t={t} guardar={guardar} />}
       {activo === 'whatsapp' && <ConectarWhatsApp t={t} onCambio={setT} />}
       {activo === 'meta' && <ConectarMeta t={t} onCambio={setT} />}
@@ -243,7 +241,7 @@ function General({ t, guardar }: Props) {
       <div className="grid gap-4 sm:grid-cols-2 max-w-3xl">
         <Field label="Nombre (interno)"><Input value={nombre} onChange={(e) => setNombre(e.target.value)} /></Field>
         <Field label="Producto" ayuda={cambiaProducto ? 'Al guardar se ajustan los módulos al producto nuevo (Atiendex: agenda y recepcionista, sin embudo de ventas).' : 'Define qué ve el cliente al entrar.'}>
-          <Select value={producto} onChange={(e) => elegirProducto(e.target.value)}>{Object.entries(PRODUCTOS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
+          <Select value={producto} onChange={(e) => elegirProducto(e.target.value)}>{Object.entries(PRODUCTOS).filter(([k]) => k !== 'atiendex' || k === t.producto).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
         </Field>
         <Field label="Tipo de cuenta" ayuda="Define los módulos por defecto."><Select value={plan} onChange={(e) => setPlan(e.target.value)}>{PLANES_VENTA.filter(([k]) => k.startsWith('atx_') === (producto === 'atiendex') || k === plan).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
         <Field label="Rubro" ayuda="Cambiarlo cambia la plantilla base; lo que el cliente personalizó en Configuración se mantiene.">
@@ -291,11 +289,11 @@ function Branding({ t, guardar }: Props) {
               {b.logo_url
                 ? <img src={b.logo_url} alt="" className="h-10 object-contain" />
                 : <div className="h-10 w-10 rounded-lg text-white font-bold flex items-center justify-center" style={{ background: b.color_primario }}>{(b.nombre || 'A').slice(0, 2).toUpperCase()}</div>}
-              <div className="text-left"><div className="font-bold text-slate-800">{b.nombre || 'Sando Call'}</div><div className="text-xs text-slate-500">CRM</div></div>
+              <div className="text-left"><div className="font-bold text-slate-800">{b.nombre || 'Alluma CRM'}</div><div className="text-xs text-slate-500">CRM</div></div>
             </div>
             <div className="h-8 rounded bg-slate-100 mb-2" /><div className="h-8 rounded bg-slate-100 mb-3" />
             <div className="h-9 rounded text-white text-sm flex items-center justify-center" style={{ background: b.color_primario }}>Iniciar sesión</div>
-            <p className="text-[10px] text-slate-500 mt-4">con tecnología de <b>Sando Call</b></p>
+            <p className="text-[10px] text-slate-500 mt-4">con tecnología de <b>Alluma CRM</b></p>
           </div>
         </div>
       </Card>
