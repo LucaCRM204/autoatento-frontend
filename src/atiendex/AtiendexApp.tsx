@@ -3,6 +3,7 @@
  * embudo de ventas del CRM). Tema propio: fondo oscuro, rojo #E63946, Outfit + Space Mono.
  * Mismo login, sesión y accesos que el CRM.
  */
+import { soloPropios, type ConRol } from '../permisos';
 import { useCallback, useEffect, useState } from 'react';
 import { BarChart3, Bot, CalendarDays, CreditCard, LogOut, Menu, MessageCircle, Settings, Shield, Users, X } from 'lucide-react';
 import { api, AVISO_LOGIN } from '../api';
@@ -26,9 +27,8 @@ import { leerVueltaOAuth } from './oauth';
 import { useDiaAlDia } from './useDiaAlDia';
 
 const SESION_TENANT = 'pa_sesion_tenant'; // la misma clave que usa el CRM
-type Usuario = { id: number; name: string; email: string; role: string };
+type Usuario = ConRol & { id: number; name: string; email: string; role: string };
 type Seccion = 'agenda' | 'clientes' | 'mensajes' | 'recepcionista' | 'metricas' | 'configuracion' | 'equipo' | 'cuenta';
-const GESTORES = ['owner', 'dueño', 'director', 'gerente'];
 
 export default function AtiendexApp() {
   const { tenant, nombreMarca } = useTenant();
@@ -137,7 +137,8 @@ function Escritorio({ usuario, onSalir, tenantNombre, tenantSlug }: { usuario: U
   const [enAlta, setEnAlta] = useState<boolean | null>(null);
   const [telCharla, setTelCharla] = useState<string | null>(null);
   const [configInicial, setConfigInicial] = useState<'servicios' | 'cobros' | 'equipo'>('servicios');
-  const gestor = GESTORES.includes(usuario.role);
+  // Gestiona la agenda quien ve más que lo propio (por alcance del rol, no por su nombre)
+  const gestor = !soloPropios(usuario);
 
   const cargar = useCallback(async () => {
     try {

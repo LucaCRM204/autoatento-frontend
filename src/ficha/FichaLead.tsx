@@ -197,7 +197,7 @@ export default function FichaLead({ leadId, vendedoresReasignables, puedeReasign
   const reasignable = puedeReasignar(lead.vendedor);
   const opcionesVendedor = vendedoresReasignables.some((u) => u.id === lead.vendedor) || !lead.vendedor
     ? vendedoresReasignables
-    : [...vendedoresReasignables, { id: lead.vendedor, name: lead.vendedor_nombre || `#${lead.vendedor}`, role: 'vendedor' }];
+    : [...vendedoresReasignables, { id: lead.vendedor, name: lead.vendedor_nombre || `#${lead.vendedor}`, role: '' }];
   const delFormulario = camposFormulario(ficha.origen.formulario);
   const cMod = campoColumna('modelo');
   const cPago = campoColumna('formaPago');

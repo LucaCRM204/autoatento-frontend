@@ -14,6 +14,7 @@
  * Vendedores ven las suyas; supervisores para arriba, las de su equipo con
  * filtro por vendedor.
  */
+import { soloPropios } from '../permisos';
 import { useMemo, useState } from 'react';
 import { linkWhatsApp } from "../utils/telefono";
 import { clicEnFila, FILA_CLICABLE, NOMBRE_LINK } from './filaLead';
@@ -87,7 +88,8 @@ export default function MisTareas<L extends Lead>({
   onAbrirHistorial,
   onAbrirFicha,
 }: Props<L>) {
-  const esVendedor = currentUser?.role === 'vendedor';
+  // Rol con alcance "propios": ve y completa solo sus tareas (no depende del nombre del rol)
+  const esVendedor = soloPropios(currentUser);
   const [prioridad, setPrioridad] = useState<'todas' | 'alta' | 'media' | 'baja'>('todas');
   const [vendedor, setVendedor] = useState<number | 'todos'>('todos');
   const [limite, setLimite] = useState(PAGINA);

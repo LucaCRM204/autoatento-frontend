@@ -10,7 +10,7 @@ test.describe.serial('usuarios', () => {
     await page.getByRole('button', { name: 'Nuevo Usuario' }).click();
     await page.getByLabel('Nombre').fill(NUEVO.nombre);
     await page.getByLabel('Email').fill(NUEVO.email);
-    await page.locator('#u-role').selectOption('vendedor');
+    await page.locator('#u-role').selectOption({ label: 'Vendedor' });
     await page.getByRole('button', { name: 'Crear usuario' }).click();
     await expect(page.getByText(`Le mandamos a ${NUEVO.email}`)).toBeVisible();
     await expect(page.getByRole('row').filter({ hasText: NUEVO.nombre })).toBeVisible();
@@ -60,7 +60,7 @@ test.describe.serial('usuarios', () => {
     await page.getByLabel('Nombre').fill(PROV.nombre);
     await page.getByLabel('Email').fill(PROV.email);
     await page.locator('#u-pass').fill('provisoria-123');
-    await page.locator('#u-role').selectOption('vendedor');
+    await page.locator('#u-role').selectOption({ label: 'Vendedor' });
     await page.getByRole('button', { name: 'Crear usuario' }).click();
     const fila = page.getByRole('row').filter({ hasText: PROV.nombre });
     await expect(fila).toBeVisible();

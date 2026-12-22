@@ -32,6 +32,8 @@ import {
   UserX,
   CalendarCheck,
   PhoneOutgoing,
+  Shield,
+  ScrollText,
 } from "lucide-react";
 import { hayVueltaOAuth } from "./atiendex/oauth";
 // Turnos (Atiendex) dentro del CRM: se carga solo si la cuenta tiene agenda
@@ -62,10 +64,13 @@ import { opcionesCanal, SIN_CANAL } from "./ficha/canales";
 import { avisar, confirmar, mensajeDeError, estadoHttp } from "./ui/avisos";
 import { telefonoInternacional } from "./utils/telefono";
 import { diaLocal, mesLocal } from "./utils/fechas";
-import { exportarLeadsExcel, rangoDelMes, ROLES_EXPORTAN } from "./services/exportar";
+import { exportarLeadsExcel, rangoDelMes } from "./services/exportar";
+import { puede, esOwner, alcanceDe, veTodo, soloPropios, recibeLeads, nombreRol, colorRol, ancestrosRol, rolesQuePuedeDar, rolesActivos, rolPorId, cargarRoles, onRoles, OWNER_ID } from "./permisos";
+import RolesPermisos from "./components/RolesPermisos";
+import Auditoria from "./components/Auditoria";
 import { CamposNuevoLead, EtiquetaSelector, CamposFicha, ResumenLead } from "./components/CamposLead";
 import { leerCamposNuevoLead, limpiarCamposNuevoLead } from "./components/camposNuevoLead";
-import { roles, estados, fuentes, v as voc, etiquetas as etiquetasCrm, camposExtra, campoColumna, completarPlantilla, crm as crmCfg, parseCampos, esGanada } from "./tenant/crm";
+import { estados, fuentes, v as voc, etiquetas as etiquetasCrm, camposExtra, campoColumna, completarPlantilla, crm as crmCfg, parseCampos, esGanada } from "./tenant/crm";
 import {
   listUsers,
   createUser as apiCreateUser,
@@ -252,7 +257,7 @@ type Alert = {
 };
 /** Alerta tal como la devuelve GET /api/alertas. */
 type AlertaApi = { id: number; user_id: number; type: string; message: string; timestamp: string; is_read: number | boolean; lead_nombre?: string | null; lead_id?: number | null };
-type Seccion = "dashboard" | "leads" | "calendar" | "ranking" | "users" | "alerts" | "team" | "tareas" | "analytics" | "metas" | "asignar_tareas" | "whatsapp" | "whatsapp_admin" | "whatsapp_conexion" | "agente" | "configuracion" | "turnos" | "llamador";
+type Seccion = "dashboard" | "leads" | "calendar" | "ranking" | "users" | "alerts" | "team" | "tareas" | "analytics" | "metas" | "asignar_tareas" | "whatsapp" | "whatsapp_admin" | "whatsapp_conexion" | "agente" | "configuracion" | "turnos" | "llamador" | "roles" | "auditoria";
 /** Cambio del historial de un lead (GET /leads/:id/historial). */
 type HistorialEntrada = { action: string; field_name?: string | null; old_value?: string | null; new_value?: string | null; created_at: string; user_name?: string | null };
 type NotaApi = { id: number; lead_id?: number; leadId?: number; texto: string; usuario?: string; user_id?: number; userId?: number; timestamp: string };
@@ -320,7 +325,10 @@ export default function CRM() {
   );
 
   const [currentUser, setCurrentUser] = useState<Usuario | null>(null);
-  const rolActual: string = currentUser?.role ?? "";
+  // Roles editables: nada compara nombres de rol (ver src/permisos.ts). Se re-renderiza al cambiar roles.
+  const [, setVersionRoles] = useState(0);
+  useEffect(() => onRoles(() => setVersionRoles((v) => v + 1)), []);
+  const veTodoYo = veTodo(currentUser);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   // Menú lateral en el celular (en pantallas grandes siempre está a la vista)
   const [menuAbierto, setMenuAbierto] = useState(false);
@@ -428,9 +436,7 @@ export default function CRM() {
   // Estados para gestión de usuarios
   const [showUserModal, setShowUserModal] = useState(false);
   const [editingUser, setEditingUser] = useState<Usuario | null>(null);
-  const [modalRole, setModalRole] = useState<
-    "owner" | "director" | "gerente" | "supervisor" | "vendedor"
-  >("vendedor");
+  const [modalRole, setModalRole] = useState<number>(5);
   const [modalReportsTo, setModalReportsTo] = useState<number | null>(null);
 // Estados para modal de presupuesto personalizado
 const [showPresupuestoPersonalizadoModal, setShowPresupuestoPersonalizadoModal] = useState<boolean>(false);
@@ -509,6 +515,14 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
     onLeadDeleted: (leadId: number) => {
       setLeads(prev => prev.filter(l => l.id !== leadId));
     },
+    onRolesActualizados: () => {
+      cargarRoles().catch(() => {});
+      refrescarMisPermisos();
+    },
+    onUsuariosActualizados: () => {
+      listUsers().then((uu) => setUsers(uu || [])).catch(() => {});
+    },
+    onPermisosActualizados: () => refrescarMisPermisos(),
     onNotification: (n: RealtimeNotification) => {
       if (!n?.targetUserId || n.targetUserId === currentUser?.id) {
         cargarAlertas();
@@ -564,9 +578,24 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
 };
 
   // Datos del CRM después de entrar. Si falla, la sesión sigue abierta y se ofrece reintentar.
+  /** Mis permisos y mi rol frescos (cambian sin volver a entrar). */
+  const refrescarMisPermisos = async () => {
+    try {
+      const me = (await api.get("/auth/me")).data;
+      if (!me?.id) return;
+      setCurrentUser((prev) => {
+        const nuevo = { ...(prev || {}), ...me } as Usuario;
+        localStorage.setItem("user", JSON.stringify(nuevo));
+        return nuevo;
+      });
+    } catch { /* el interceptor maneja el 401 */ }
+  };
+
   const cargarDatos = async (u: Usuario) => {
     setCargandoDatos(true);
     try {
+      cargarRoles().catch(() => {});
+      refrescarMisPermisos();
       const [uu, ll] = await Promise.all([listUsers(), listLeads()]);
       const mappedLeads: LeadRow[] = (ll || []).map(leadDesdeApi);
       setUsers(uu || []);
@@ -688,27 +717,28 @@ const plantillasWhatsApp: Record<string, { nombre: string; emoji: string; planti
   // ===== Acceso por rol =====
   const getAccessibleUserIds = (user: Usuario | null) => {
     if (!user) return [] as number[];
-    if (["owner", "director", "dueño"].includes(user.role))
-      return users.map((u) => u.id);
-    const ids = [user.id, ...getDescendantUserIds(user.id, childrenIndex)];
-    return ids;
+    if (veTodo(user)) return users.map((u) => u.id);
+    if (soloPropios(user)) return [user.id];
+    return [user.id, ...getDescendantUserIds(user.id, childrenIndex)];
   };
-  
-  const canCreateUsers = () =>
-    currentUser && ["owner", "director", "gerente"].includes(currentUser.role);
 
-  const canManageUsers = () =>
-    currentUser && ["owner", "director", "gerente", "dueño"].includes(currentUser.role);
+  const canCreateUsers = () => puede(currentUser, "usuarios", "crear");
+  const canManageUsers = () => puede(currentUser, "usuarios", "ver");
+  const canCreateLeads = () => puede(currentUser, "leads", "crear");
+  const canDeleteLeads = () => puede(currentUser, "leads", "eliminar");
+  const puedeExportar = () => puede(currentUser, "leads", "exportar");
+  /** Reasignar un lead: permiso de reasignar y que el lead sea de alguien que veo (o sin asignar). */
+  const puedeReasignarLead = (vendedorId?: number | null) =>
+    puede(currentUser, "leads", "reasignar") && (veTodoYo || !vendedorId || getAccessibleUserIds(currentUser).includes(vendedorId));
 
-  const isOwner = () => currentUser?.role === "owner" || currentUser?.role === "dueño";
-
-  const canCreateLeads = () =>
-    currentUser && ["owner", "director", "gerente", "supervisor", "vendedor"].includes(currentUser.role);
-
-  const canDeleteLeads = () => {
-  const canDelete = currentUser && ["owner", "director"].includes(currentUser.role);
-  return canDelete;
-};
+  // Jerarquía por alcance del rol (no por nombre): líder = rol con alcance "equipo".
+  const esLider = (u?: Usuario | null) => !!u && !esOwner(u) && alcanceDe(u) === "equipo";
+  const jefeDe = (u?: Usuario | null) => (u?.reportsTo ? userById.get(u.reportsTo) : undefined);
+  /** Cabeza de equipo: líder cuyo jefe no es líder (el "gerente" de antes). */
+  const esCabeza = (u?: Usuario | null) => esLider(u) && !esLider(jefeDe(u));
+  /** Líder dentro de otro equipo (el "supervisor" de antes). */
+  const esSublider = (u?: Usuario | null) => esLider(u) && esLider(jefeDe(u));
+  const cabezasDeEquipo = () => users.filter((u) => esCabeza(u) && !!Number(u.active ?? 1));
 
   // Mostrar teléfono a todos los roles
   const showPhone = (telefono: string) => {
@@ -719,9 +749,7 @@ const plantillasWhatsApp: Record<string, { nombre: string; emoji: string; planti
   // ===== Funciones de filtro por equipo =====
   const getTeamManagerById = (teamId: string) => {
     if (teamId === "todos") return null;
-    return users.find(
-      (u) => u.role === "gerente" && u.id.toString() === teamId
-    );
+    return users.find((u) => esLider(u) && u.id.toString() === teamId);
   };
 
   const getTeamUserIds = (teamId: string) => {
@@ -735,7 +763,7 @@ const plantillasWhatsApp: Record<string, { nombre: string; emoji: string; planti
   const getFilteredLeadsByTeam = (teamId?: string) => {
     if (!currentUser) return [] as LeadRow[];
 
-    if (teamId && teamId !== "todos" && ["owner", "director", "dueño"].includes(currentUser.role)) {
+    if (teamId && teamId !== "todos" && veTodoYo) {
       const teamUserIds = getTeamUserIds(teamId);
       return leads.filter((l) => l.vendedor && teamUserIds.includes(l.vendedor));
     }
@@ -746,7 +774,7 @@ const plantillasWhatsApp: Record<string, { nombre: string; emoji: string; planti
   /** Excel del tablero: mismos filtros que se ven (equipo, mes y tipo de fecha), armado por el servidor. */
   const exportarDashboard = async (estado?: string) => {
     if (exportando) return;
-    const teamFilter = ["owner", "director"].includes(rolActual) ? selectedTeam : undefined;
+    const teamFilter = veTodoYo ? selectedTeam : undefined;
     const rango = selectedMonth && selectedYear ? rangoDelMes(selectedYear, selectedMonth) : {};
     setExportando(true);
     try {
@@ -805,41 +833,17 @@ const plantillasWhatsApp: Record<string, { nombre: string; emoji: string; planti
 
     const visibleUserIds = getAccessibleUserIds(currentUser);
     
-    return users.filter((u) => {
-      if (u.role !== "vendedor" || !u.active) return false;
-      if (!visibleUserIds.includes(u.id)) return false;
-      return true;
-    });
+    return users.filter((u) => recibeLeads(u) && !!u.active && visibleUserIds.includes(u.id));
   };
 
   const getVisibleUsers = () => {
     if (!currentUser) return [];
 
-    return users.filter((u) => {
-      if (currentUser.role === "owner") return true;
-
-      if (currentUser.role === "director") return u.role !== "owner";
-
-      if (currentUser.role === "gerente") {
-        if (u.id === currentUser.id) return true;
-
-        if (u.reportsTo === currentUser.id) return true;
-
-        const userSupervisor = userById.get(u.reportsTo);
-        return userSupervisor && userSupervisor.reportsTo === currentUser.id;
-      }
-
-      if (currentUser.role === "supervisor") {
-        if (u.id === currentUser.id) return true;
-        return u.reportsTo === currentUser.id;
-      }
-
-      if (currentUser.role === "vendedor") {
-        return u.id === currentUser.id;
-      }
-
-      return false;
-    });
+    if (esOwner(currentUser)) return users;
+    // Alcance "todos": todos menos los dueños; "equipo": él y su equipo a cualquier nivel; "propios": solo él
+    if (veTodoYo) return users.filter((u) => !esOwner(u) || u.id === currentUser.id);
+    const ids = new Set(getAccessibleUserIds(currentUser));
+    return users.filter((u) => ids.has(u.id));
   };
 const abrirPresupuestoPersonalizado = (lead: LeadRow): void => {
   setLeadParaPresupuesto(lead);
@@ -914,7 +918,7 @@ const handleGenerarPresupuestoPDF = async (): Promise<void> => {
         return (
           u.name.toLowerCase().includes(searchLower) ||
           u.email.toLowerCase().includes(searchLower) ||
-          (roles[u.role] || u.role).toLowerCase().includes(searchLower) ||
+          nombreRol(u).toLowerCase().includes(searchLower) ||
           (manager && manager.name.toLowerCase().includes(searchLower))
         );
       });
@@ -934,7 +938,7 @@ const handleGenerarPresupuestoPDF = async (): Promise<void> => {
 
     // Aplicar filtro por rol
     if (selectedRoleFilter !== "todos") {
-      filteredUsers = filteredUsers.filter((u) => u.role === selectedRoleFilter);
+      filteredUsers = filteredUsers.filter((u) => String(u.role_id) === selectedRoleFilter);
     }
 
     // Ordenar según criterio seleccionado
@@ -943,9 +947,8 @@ const handleGenerarPresupuestoPDF = async (): Promise<void> => {
         case "name":
           return a.name.localeCompare(b.name);
         case "role": {
-          const roleOrder = ["owner", "director", "gerente", "supervisor", "vendedor"];
-          const aRoleIndex = roleOrder.indexOf(a.role);
-          const bRoleIndex = roleOrder.indexOf(b.role);
+          const aRoleIndex = rolPorId(a.role_id)?.orden ?? 999;
+          const bRoleIndex = rolPorId(b.role_id)?.orden ?? 999;
           if (aRoleIndex !== bRoleIndex) {
             return aRoleIndex - bRoleIndex;
           }
@@ -962,7 +965,7 @@ const handleGenerarPresupuestoPDF = async (): Promise<void> => {
           return a.name.localeCompare(b.name);
         }
         case "performance":
-          if (a.role === "vendedor" && b.role === "vendedor") {
+          if (recibeLeads(a) && recibeLeads(b)) {
             const aLeads = leads.filter((l) => l.vendedor === a.id);
             const bLeads = leads.filter((l) => l.vendedor === b.id);
             const aVentas = aLeads.filter((l) => esGanada(l.estado)).length;
@@ -1155,7 +1158,7 @@ useEffect(() => {
     if (!currentUser) return [];
 
     const visibleUsers = getVisibleUsers();
-    return visibleUsers.filter((u) => u.role === "vendedor" && u.active);
+    return visibleUsers.filter((u) => recibeLeads(u) && u.active);
   };
 
   const openReassignModal = (lead: LeadRow) => {
@@ -1838,7 +1841,7 @@ const opcionesEstado = (actual: string) => {
 };
 // Mi Equipo: leads del equipo en el mes/año elegidos en el Dashboard (tarjetas y lista usan lo mismo)
   const leadsMiEquipoDelPeriodo = () => {
-    const delEquipo = getFilteredLeadsByTeam(["owner", "director"].includes(rolActual) ? selectedTeam : undefined);
+    const delEquipo = getFilteredLeadsByTeam(veTodoYo ? selectedTeam : undefined);
     if (!selectedMonth || !selectedYear) return delEquipo;
     const mes = `${selectedYear}-${selectedMonth}`;
     return delEquipo.filter((lead) => {
@@ -1848,12 +1851,12 @@ const opcionesEstado = (actual: string) => {
       return !!d && mesLocal(new Date(d)) === mes;
     });
   };
-const leadsDelTablero = () => (["owner", "director", "dueño"].includes(rolActual) ? leads : getFilteredLeads());
+const leadsDelTablero = () => (veTodoYo ? leads : getFilteredLeads());
 
 const getDashboardStats = (teamFilter?: string) => {
     let filteredLeads: LeadRow[];
     
-    if (teamFilter && teamFilter !== "todos" && ["owner", "director", "dueño"].includes(rolActual)) {
+    if (teamFilter && teamFilter !== "todos" && veTodoYo) {
       const teamUserIds = getTeamUserIds(teamFilter);
       filteredLeads = leads.filter((l) => l.vendedor && teamUserIds.includes(l.vendedor));
     } else {
@@ -1887,7 +1890,7 @@ const getDashboardStats = (teamFilter?: string) => {
   const getSourceMetrics = (teamFilter?: string) => {
     let filteredLeads: LeadRow[];
     
-    if (teamFilter && teamFilter !== "todos" && ["owner", "director", "dueño"].includes(rolActual)) {
+    if (teamFilter && teamFilter !== "todos" && veTodoYo) {
       const teamUserIds = getTeamUserIds(teamFilter);
       filteredLeads = leads.filter((l) => l.vendedor && teamUserIds.includes(l.vendedor));
     } else {
@@ -2148,15 +2151,14 @@ const getDashboardStats = (teamFilter?: string) => {
       setCreatingLead(false);
     }
   };
-// Junta TODOS los vendedores activos que cuelgan de un líder (gerente o supervisor),
-// bajando por toda la jerarquía: gerente -> supervisor -> vendedor.
+// Junta TODOS los que reciben leads y cuelgan de un líder, bajando por toda la jerarquía.
 const getVendedoresBajoLider = (liderId: number) => {
   const encontrados: typeof users = [];
   const bajar = (parentId: number) => {
     for (const u of users) {
       if (u.reportsTo !== parentId || u.active === false) continue;
-      if (u.role === 'vendedor') encontrados.push(u);
-      else bajar(u.id); // supervisor / gerente intermedio → seguir bajando
+      if (recibeLeads(u)) encontrados.push(u);
+      else bajar(u.id); // líder intermedio → seguir bajando
     }
   };
   bajar(liderId);
@@ -2257,54 +2259,45 @@ const handleReasignacionMasiva = async () => {
   });
 
   // ===== Gestión de Usuarios (API) =====
-  const validRolesByUser = (user: Usuario | null) => {
-    if (!user) return [];
-    switch (user.role) {
-      case "owner":
-        return ["director", "gerente", "supervisor", "vendedor"];
-      case "director":
-        return ["gerente", "supervisor", "vendedor"];
-      case "gerente":
-        return ["supervisor", "vendedor"];
-      default:
-        return [];
-    }
-  };
   /**
-   * A quién puede reportar alguien de este rol: usuarios activos de rango más
-   * alto, y si quien edita es gerente, solo él o gente de su equipo (igual que
-   * valida el backend). Primero el de rango más cercano (vendedor → supervisor).
+   * A quién puede reportar alguien de este rol: usuarios activos de los roles de los que depende
+   * (vendedor → supervisor → gerente), el más cercano primero. Si el rol no depende de nadie,
+   * cualquier líder o el dueño. Quien no ve todo solo elige gente de su equipo (igual que el backend).
    */
-  const validManagersByRole = (role: string) => {
-    const RANGO: Record<string, number> = { owner: 0, dueño: 0, director: 1, gerente: 2, supervisor: 3, vendedor: 4 };
-    if (role === "owner" || !currentUser) return [];
-    const equipo = ["owner", "dueño", "director"].includes(currentUser.role)
-      ? null
-      : new Set<number>([currentUser.id, ...getDescendantUserIds(currentUser.id, childrenIndex)]);
+  const validManagersByRole = (rolId: number) => {
+    if (rolId === OWNER_ID || !currentUser) return [];
+    const cadena = ancestrosRol(rolId);
+    const equipo = veTodoYo ? null : new Set<number>([currentUser.id, ...getDescendantUserIds(currentUser.id, childrenIndex)]);
+    const pos = (u: Usuario) => {
+      const k = cadena.indexOf(Number(u.role_id));
+      if (k >= 0) return k;
+      return esOwner(u) ? 50 : 60;
+    };
     return users
-      .filter((u) => !!Number(u.active ?? 1) && (RANGO[u.role] ?? 9) < (RANGO[role] ?? 9) && (equipo === null || equipo.has(u.id)) && u.id !== editingUser?.id)
-      .sort((x, y) => (RANGO[y.role] ?? 9) - (RANGO[x.role] ?? 9) || String(x.name).localeCompare(String(y.name)));
+      .filter((u) => !!Number(u.active ?? 1) && u.id !== editingUser?.id && (equipo === null || equipo.has(u.id))
+        && (cadena.length ? (cadena.includes(Number(u.role_id)) || esOwner(u)) : (esOwner(u) || !soloPropios(u))))
+      .sort((x, y) => pos(x) - pos(y) || String(x.name).localeCompare(String(y.name)));
   };
 
   /** A quién reporta lo elegido en el modal: lo elegido si es válido; si no (ej. la lista
    *  todavía no había cargado al abrir), el primero válido, que es lo que muestra el select. */
   const jefeDelModal = (): number | null => {
-    if (modalRole === "owner") return null;
+    if (modalRole === OWNER_ID) return null;
     const jefes = validManagersByRole(modalRole);
     return jefes.some((j) => j.id === modalReportsTo) ? modalReportsTo : jefes[0]?.id ?? null;
   };
 
-  /** Roles que se ofrecen en el modal: uno mismo no se cambia el rol. */
-  const rolesParaModal = (u: Usuario | null): string[] => {
-    if (u && u.id === currentUser?.id) return [u.role];
-    const lista = validRolesByUser(currentUser);
-    return u && !lista.includes(u.role) ? [u.role, ...lista] : lista;
+  /** Roles que se ofrecen en el modal: uno mismo no se cambia el rol; nadie da más de lo que tiene. */
+  const rolesParaModal = (u: Usuario | null): number[] => {
+    if (u && u.id === currentUser?.id) return [Number(u.role_id)];
+    const lista = rolesQuePuedeDar(currentUser).map((r) => r.id);
+    return u && u.role_id && !lista.includes(Number(u.role_id)) ? [Number(u.role_id), ...lista] : lista;
   };
 
   const openCreateUser = () => {
     setEditingUser(null);
-    const availableRoles = validRolesByUser(currentUser);
-    const roleDefault = (availableRoles?.[0] as typeof modalRole) || "vendedor";
+    const disponibles = rolesQuePuedeDar(currentUser).filter((r) => r.id !== OWNER_ID);
+    const roleDefault = (disponibles.find((r) => r.recibe_leads) || disponibles[disponibles.length - 1])?.id ?? 5;
     const validManagers = validManagersByRole(roleDefault);
     setModalRole(roleDefault);
     setModalReportsTo(validManagers[0]?.id ?? null);
@@ -2313,9 +2306,10 @@ const handleReasignacionMasiva = async () => {
 
   const openEditUser = (u: Usuario) => {
     setEditingUser(u);
-    setModalRole(u.role as typeof modalRole);
-    const jefes = validManagersByRole(u.role);
-    setModalReportsTo(u.role === "owner" ? null : u.reportsTo ?? jefes[0]?.id ?? null);
+    const rid = Number(u.role_id ?? 5);
+    setModalRole(rid);
+    const jefes = validManagersByRole(rid);
+    setModalReportsTo(rid === OWNER_ID ? null : u.reportsTo ?? jefes[0]?.id ?? null);
     setShowUserModal(true);
   };
 
@@ -2341,7 +2335,7 @@ const handleReasignacionMasiva = async () => {
       return;
     }
     const finalReportsTo = jefeDelModal();
-    if (modalRole !== "owner" && !finalReportsTo) {
+    if (modalRole !== OWNER_ID && !finalReportsTo) {
       avisar("Elegí a quién reporta", "error");
       return;
     }
@@ -2362,7 +2356,7 @@ const handleReasignacionMasiva = async () => {
         const updateData: Partial<Usuario> & { password?: string } = {
           name,
           email,
-          role: modalRole,
+          role_id: modalRole,
           reportsTo: finalReportsTo,
           active: active ? 1 : 0,
         };
@@ -2382,7 +2376,7 @@ const handleReasignacionMasiva = async () => {
           name,
           email,
           ...(password.trim() ? { password: password.trim() } : {}),
-          role: modalRole,
+          role_id: modalRole,
           reportsTo: finalReportsTo,
           active: active ? 1 : 0,
         };
@@ -2649,7 +2643,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
           <div className="text-sm text-gray-700">
             <p>{currentUser?.name || currentUser?.email}</p>
             <p className="text-blue-700">
-              {roles[rolActual] || rolActual}
+              {nombreRol(currentUser)}
             </p>
             {!currentUser?.active && (
               <p className="text-red-600 text-xs mt-1">
@@ -2663,7 +2657,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
           </div>
           {(modulo("whatsapp_bot") || modulo("chat_whatsapp")) && (
             <WhatsAppEstado
-              onAbrir={modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual)) ? () => { setActiveSection(WHATSAPP_BOT_URL ? "whatsapp_admin" : "whatsapp_conexion"); setMenuAbierto(false); } : undefined}
+              onAbrir={modulo("whatsapp_bot") && puede(currentUser, "whatsapp", "editar") ? () => { setActiveSection(WHATSAPP_BOT_URL ? "whatsapp_admin" : "whatsapp_conexion"); setMenuAbierto(false); } : undefined}
             />
           )}
         </div>
@@ -2672,21 +2666,21 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
     return [
       { key: "dashboard", label: "Dashboard", Icon: Home },
     { key: "leads", label: voc('leads'), Icon: Users },
-    { key: "tareas", label: "Mis Tareas", Icon: Bell, badge: tareasPendientes.filter(t => !t.completada && t.prioridad === 'alta' && (currentUser?.role !== 'vendedor' || t.asignadoA === currentUser?.id)).length },
+    { key: "tareas", label: "Mis Tareas", Icon: Bell, badge: tareasPendientes.filter(t => !t.completada && t.prioridad === 'alta' && (!soloPropios(currentUser) || t.asignadoA === currentUser?.id)).length },
     { key: "calendar", label: "Agenda", Icon: Calendar },
     ...(modulo("agenda") ? [{ key: "turnos", label: "Turnos (Atiendex)", Icon: CalendarCheck }] : []),
-    ...(modulo("llamador") && (isOwner() || ["director", "gerente"].includes(rolActual)) ? [{ key: "llamador", label: "Llamadas con IA", Icon: PhoneOutgoing }] : []),
+    ...(modulo("llamador") && puede(currentUser, "reportes", "ver") && puede(currentUser, "leads", "reasignar") ? [{ key: "llamador", label: "Llamadas con IA", Icon: PhoneOutgoing }] : []),
     ...(modulo("ranking") ? [{ key: "ranking", label: "Ranking", Icon: Trophy }] : []),
     
     // Gestión de Metas
-    ...(modulo("metas") && (["supervisor", "gerente", "director", "owner"].includes(rolActual))
+    ...(modulo("metas") && puede(currentUser, "metas", "ver") && !soloPropios(currentUser)
       ? [{ key: "metas", label: "Gestión de Metas", Icon: Target }]
       : []),
     
-    ...(["supervisor", "gerente", "director", "owner"].includes(rolActual)
+    ...(!soloPropios(currentUser)
       ? [{ key: "team", label: "Mi Equipo", Icon: UserCheck }]
       : []),
-    ...(modulo("asignar_tareas") && (["supervisor", "gerente", "director", "owner"].includes(rolActual))
+    ...(modulo("asignar_tareas") && puede(currentUser, "seguimiento", "reasignar")
   ? [{
       key: "asignar_tareas",  
       label: "Asignar Tareas", 
@@ -2696,23 +2690,29 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
       ).length
     }]
   : []),
-    ...(modulo("analytics") && (isOwner() || currentUser?.role === "director" || currentUser?.role === "gerente")
+    ...(modulo("analytics") && puede(currentUser, "reportes", "ver")
       ? [{ key: "analytics", label: "Análisis Diario", Icon: BarChart3 }]
       : []),
     { key: "alerts", label: "Alertas", Icon: Bell, badge: unreadAlerts },
     ...(canManageUsers()
       ? [{ key: "users", label: "Usuarios", Icon: Settings }]
       : []),
-    ...(!!WHATSAPP_BOT_URL && modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual))
+    ...(!!WHATSAPP_BOT_URL && modulo("whatsapp_bot") && puede(currentUser, "whatsapp", "editar")
       ? [{ key: "whatsapp_admin", label: "WhatsApp Admin", Icon: MessageCircle }]
       : []),
-    ...(!WHATSAPP_BOT_URL && modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual))
+    ...(!WHATSAPP_BOT_URL && modulo("whatsapp_bot") && puede(currentUser, "whatsapp", "editar")
       ? [{ key: "whatsapp_conexion", label: "WhatsApp", Icon: MessageCircle }]
       : []),
-    ...(modulo("agente_ia") && (isOwner() || ["director", "gerente"].includes(rolActual))
+    ...(modulo("agente_ia") && puede(currentUser, "agente_ia", "ver")
       ? [{ key: "agente", label: "Agente IA", Icon: Bot }]
       : []),
-    ...(isOwner() || currentUser?.role === "director"
+    ...(puede(currentUser, "roles", "ver")
+      ? [{ key: "roles", label: "Roles y permisos", Icon: Shield }]
+      : []),
+    ...(puede(currentUser, "auditoria", "ver")
+      ? [{ key: "auditoria", label: "Auditoría", Icon: ScrollText }]
+      : []),
+    ...(puede(currentUser, "configuracion", "editar")
       ? [{ key: "configuracion", label: "Configuración", Icon: SlidersHorizontal }]
       : []),
   ];
@@ -2739,9 +2739,9 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
           ))}
         </nav>
       
-        {["owner", "director", "gerente"].includes(rolActual) && (
+        {puede(currentUser, "usuarios", "ver") && (
           <div className="mt-4 mb-4">
-            <UserPresencePanel onlineUsers={onlineUsers} allUsers={users} currentUserRole={currentUser?.role} />
+            <UserPresencePanel onlineUsers={onlineUsers} allUsers={getVisibleUsers()} />
           </div>
         )}
 
@@ -2809,7 +2809,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             key={fichaId}
             leadId={fichaId}
             vendedoresReasignables={getAvailableVendorsForReassign()}
-            puedeReasignar={(v) => canManageUsers() || (rolActual === "supervisor" && !!v && getVisibleUsers().some((u) => u.id === v))}
+            puedeReasignar={(v) => puedeReasignarLead(v)}
             chatHabilitado={modulo("chat_whatsapp")}
             onVolver={() => irA("/")}
           />
@@ -2820,15 +2820,14 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             <div className="flex flex-wrap items-center justify-between gap-3">
   <h2 className="text-2xl sm:text-3xl font-bold text-gray-800">Dashboard</h2>
   <div className="flex flex-wrap items-center gap-2">
-    {["owner", "director", "dueño"].includes(rolActual) && (
+    {veTodoYo && (
       <select
         value={selectedTeam}
         onChange={(e) => setSelectedTeam(e.target.value)}
         className="px-3 py-2 border border-gray-300 rounded-lg bg-white"
       >
         <option value="todos">Todos los equipos</option>
-        {users
-          .filter((u) => u.role === "gerente")
+        {cabezasDeEquipo()
           .map((gerente) => (
             <option key={gerente.id} value={gerente.id.toString()}>
               Equipo {gerente.name}
@@ -2890,7 +2889,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             {/* Estadísticas principales */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {(() => {
-                const teamFilter = ["owner", "director", "dueño"].includes(rolActual)
+                const teamFilter = veTodoYo
                   ? selectedTeam
                   : undefined;
                 const stats = getDashboardStats(teamFilter);
@@ -2942,7 +2941,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
               })()}
             </div>
 {/* Panel de Metas - Solo para vendedores */}
-{currentUser?.role === "vendedor" && (() => {
+{currentUser && recibeLeads(currentUser) && soloPropios(currentUser) && (() => {
   const metaActual = getMetaActual(currentUser.id);
   const progreso = getProgresoMes(currentUser.id);
   
@@ -3070,7 +3069,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
   <div className="flex items-center justify-between mb-4">
     <h3 className="text-xl font-semibold text-gray-800">Estados de Leads</h3>
     <div className="flex items-center space-x-2">
-      {ROLES_EXPORTAN.includes(rolActual) && (
+      {puedeExportar() && (
         <>
           <span className="text-sm text-gray-600">{exportando ? "Preparando Excel…" : "Descargar Excel:"}</span>
           <button
@@ -3097,7 +3096,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
   </div>
   <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
     {Object.entries(estados).map(([key, estado]) => {
-      const teamFilter = ["owner", "director"].includes(rolActual)
+      const teamFilter = veTodoYo
         ? selectedTeam
         : undefined;
       
@@ -3144,7 +3143,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             </div>
           </button>
           {/* Fuera del botón de la tarjeta (un botón no puede ir dentro de otro) */}
-          {ROLES_EXPORTAN.includes(rolActual) && count > 0 && (
+          {puedeExportar() && count > 0 && (
             <button
               onClick={() => exportarDashboard(key)}
               disabled={exportando}
@@ -3183,7 +3182,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
       </h4>
 
       {(() => {
-        const teamFilter = ["owner", "director"].includes(rolActual)
+        const teamFilter = veTodoYo
           ? selectedTeam
           : undefined;
         
@@ -3257,11 +3256,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                   const vendedor = lead.vendedor
                     ? userById.get(lead.vendedor)
                     : null;
-                  const canReassign =
-                    canManageUsers() ||
-                    (currentUser?.role === "supervisor" &&
-                      lead.vendedor &&
-                      getVisibleUsers().some((u) => u.id === lead.vendedor));
+                  const canReassign = puedeReasignarLead(lead.vendedor);
                   
                   return (
                     <tr key={lead.id} onClick={(e) => clicEnFila(e, () => abrirFicha(lead.id))} className={`hover:bg-gray-50 ${FILA_CLICABLE}`}>
@@ -3497,7 +3492,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {(() => {
-                  const teamFilter = ["owner", "director"].includes(rolActual)
+                  const teamFilter = veTodoYo
                     ? selectedTeam
                     : undefined;
                   return getSourceMetrics(teamFilter).map((item) => (
@@ -3536,7 +3531,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-2xl sm:text-3xl font-bold text-gray-800">Gestión de Leads</h2>
       <div className="flex flex-wrap items-center gap-2">
-        {selectedLeads.size > 0 && (canManageUsers() || currentUser?.role === "supervisor") && (
+        {selectedLeads.size > 0 && puede(currentUser, "leads", "reasignar") && (
           <button
             onClick={() => {
               setBulkReassignVendorId(null);
@@ -3548,7 +3543,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             <span>Reasignar {selectedLeads.size} seleccionados</span>
           </button>
         )}
-        {ROLES_EXPORTAN.includes(rolActual) && (
+        {puedeExportar() && (
           <button
             onClick={exportarListado}
             disabled={exportando}
@@ -3570,7 +3565,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
         )}
         
         {/* BOTONES DE REASIGNACIÓN MASIVA */}
-        {(currentUser?.role === "owner" || currentUser?.role === "director" || currentUser?.role === "gerente") && (
+        {puede(currentUser, "leads", "reasignar") && !soloPropios(currentUser) && (
           <button
             onClick={() => setModoSeleccionMasiva(!modoSeleccionMasiva)}
             className={`flex items-center space-x-2 px-4 py-2 rounded-lg font-medium transition-all ${
@@ -3669,9 +3664,9 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
         <div className="mt-4 pt-4 border-t border-gray-200">
           <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">
             {/* Filtro por gerente - solo owner/director */}
-            {currentUser && ['owner', 'director', 'dueño'].includes(currentUser.role) && (
+            {veTodoYo && (
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Gerente</label>
+              <label className="block text-xs font-medium text-gray-700 mb-1">Equipo</label>
               <select
                 value={selectedGerenteFilter}
                 onChange={(e) => {
@@ -3682,7 +3677,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                 className="w-full px-2 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm"
               >
                 <option value="">Todos</option>
-                {users.filter((u) => u.role === "gerente" && u.active).map((g) => (
+                {cabezasDeEquipo().map((g) => (
                   <option key={g.id} value={g.id}>{g.name}</option>
                 ))}
               </select>
@@ -3690,9 +3685,9 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             )}
 
             {/* Filtro por supervisor - owner/director/gerente */}
-            {currentUser && ['owner', 'director', 'dueño', 'gerente'].includes(currentUser.role) && (
+            {currentUser && !soloPropios(currentUser) && users.some((u) => esSublider(u)) && (
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Supervisor</label>
+              <label className="block text-xs font-medium text-gray-700 mb-1">Subequipo</label>
               <select
                 value={selectedSupervisorFilter}
                 onChange={(e) => {
@@ -3703,9 +3698,9 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
               >
                 <option value="">Todos</option>
                 {users.filter((u) => {
-                  if (u.role !== "supervisor" || !u.active) return false;
-                  if (selectedGerenteFilter) return u.reportsTo === parseInt(selectedGerenteFilter);
-                  if (currentUser.role === "gerente") return u.reportsTo === currentUser.id;
+                  if (!esSublider(u) || !u.active) return false;
+                  if (selectedGerenteFilter) return getDescendantUserIds(parseInt(selectedGerenteFilter), childrenIndex).includes(u.id);
+                  if (!veTodoYo) return getDescendantUserIds(currentUser.id, childrenIndex).includes(u.id);
                   return true;
                 }).map((s) => (
                   <option key={s.id} value={s.id}>{s.name}</option>
@@ -3715,7 +3710,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             )}
 
             {/* Filtro por vendedor - owner/director/gerente/supervisor */}
-            {currentUser && ['owner', 'director', 'dueño', 'gerente', 'supervisor'].includes(currentUser.role) && (
+            {currentUser && !soloPropios(currentUser) && (
             <div>
               <label className="block text-xs font-medium text-gray-700 mb-1">Vendedor</label>
               <select
@@ -3727,13 +3722,13 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                 <option value="0">Sin asignar</option>
                 {getVisibleUsers()
                   .filter((u) => {
-                    if (u.role !== "vendedor") return false;
+                    if (!recibeLeads(u)) return false;
                     // Vendedores del equipo elegido (o del propio), a cualquier nivel: también los que reportan directo al gerente
                     const raiz = selectedSupervisorFilter
                       ? parseInt(selectedSupervisorFilter)
                       : selectedGerenteFilter
                         ? parseInt(selectedGerenteFilter)
-                        : ["gerente", "supervisor"].includes(currentUser.role) ? currentUser.id : null;
+                        : !veTodoYo ? currentUser.id : null;
                     return raiz === null || getDescendantUserIds(raiz, childrenIndex).includes(u.id);
                   })
                   .map((vendedor) => {
@@ -3964,7 +3959,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
         <table className="w-full">
           <thead className="bg-gray-50">
             <tr>
-              {(canManageUsers() || currentUser?.role === "supervisor") && (
+              {puede(currentUser, "leads", "reasignar") && (
                 <th className="px-4 py-3 text-left">
                   <input
                     type="checkbox"
@@ -4040,15 +4035,11 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
               
               return pagination.leads.map((lead) => {
                 const vendedor = lead.vendedor ? userById.get(lead.vendedor) : null;
-                const canReassign =
-                  canManageUsers() ||
-                  (currentUser?.role === "supervisor" &&
-                    lead.vendedor &&
-                    getVisibleUsers().some((u) => u.id === lead.vendedor));
+                const canReassign = puedeReasignarLead(lead.vendedor);
 
                 return (
                   <tr key={lead.id} onClick={(e) => clicEnFila(e, () => abrirFicha(lead.id))} className={`hover:bg-gray-50 ${FILA_CLICABLE} ${selectedLeads.has(lead.id) ? 'bg-blue-50' : ''}`}>
-                    {(canManageUsers() || currentUser?.role === "supervisor") && (
+                    {puede(currentUser, "leads", "reasignar") && (
                       // La celda va siempre (si no, la fila se corre una columna); el checkbox solo si lo puede reasignar
                       <td className="px-4 py-4">
                         {canReassign && (
@@ -4316,7 +4307,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                     .filter((u) => u.id !== currentUser?.id)
                     .map((u) => (
                       <option key={u.id} value={u.id}>
-                        {u.name} — {roles[u.role] || u.role}
+                        {u.name} — {nombreRol(u)}
                       </option>
                     ))}
                 </select>
@@ -4489,19 +4480,18 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
         )}
         {/* Sección Mi Equipo */}
         {activeSection === "team" &&
-          ["supervisor", "gerente", "director", "owner"].includes(rolActual) && (
+          !soloPropios(currentUser) && (
             <div className="space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-2xl sm:text-3xl font-bold text-gray-800">Mi Equipo</h2>
-                {["owner", "director"].includes(rolActual) && (
+                {veTodoYo && (
                   <select
                     value={selectedTeam}
                     onChange={(e) => setSelectedTeam(e.target.value)}
                     className="px-3 py-2 border border-gray-300 rounded-lg bg-white"
                   >
                     <option value="todos">Todos los equipos</option>
-                    {users
-                      .filter((u) => u.role === "gerente")
+                    {cabezasDeEquipo()
                       .map((gerente) => (
                         <option key={gerente.id} value={gerente.id.toString()}>
                           Equipo {gerente.name}
@@ -4511,56 +4501,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                 )}
               </div>
 
-              {/* Panel de Debug solo para Owner/Director */}
-              {["owner", "director"].includes(rolActual) && (
-                <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
-                  <details>
-                    <summary className="cursor-pointer font-semibold text-yellow-800 mb-2">
-                      🔧 Panel de Depuración - Jerarquía
-                    </summary>
-                    <div className="text-xs space-y-2 mt-3">
-                      <div>
-                        <strong>Tu información:</strong>
-                        <div className="ml-4">Nombre: {currentUser?.name}</div>
-                        <div className="ml-4">Rol: {currentUser?.role}</div>
-                        <div className="ml-4">IDs visibles: {visibleUserIds.join(', ')}</div>
-                      </div>
-                      <div className="border-t pt-2 mt-2">
-                        <strong>Jerarquía completa:</strong>
-                        {users.filter((u) => u.role === "gerente").map((gerente) => {
-                          const gerenteChildren = childrenIndex.get(gerente.id) || [];
-                          return (
-                            <div key={gerente.id} className="ml-4 mt-2">
-                              <div className="font-semibold">👔 {gerente.name} (Gerente)</div>
-                              {gerenteChildren.map((supId: number) => {
-                                const supervisor = userById.get(supId);
-                                const supChildren = childrenIndex.get(supId) || [];
-                                const supLeads = leads.filter(l => l.vendedor === supId || supChildren.includes(l.vendedor || 0));
-                                return (
-                                  <div key={supId} className="ml-4">
-                                    <div>👨‍💼 {supervisor?.name} ({supervisor?.role}) - {supLeads.length} leads</div>
-                                    {supChildren.map((vendId: number) => {
-                                      const vendedor = userById.get(vendId);
-                                      const vendLeads = leads.filter(l => l.vendedor === vendId);
-                                      return (
-                                        <div key={vendId} className="ml-4">
-                                          👤 {vendedor?.name} ({vendedor?.role}) - {vendLeads.length} leads
-                                        </div>
-                                      );
-                                    })}
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </details>
-                </div>
-              )}
-
-              {/* Distribución de Leads por Supervisor */}
+              {/* Distribución de leads del equipo */}
               <LeadDistribution />
 
               {/* Estadísticas por estado tipo dashboard */}
@@ -4799,12 +4740,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                                         >
                                           {lead.notas && lead.notas.length > 0 ? "Ver" : "Obs"}
                                         </button>
-                                        {(canManageUsers() ||
-                                          (currentUser?.role === "supervisor" &&
-                                            lead.vendedor &&
-                                            getVisibleUsers().some(
-                                              (u) => u.id === lead.vendedor
-                                            ))) && (
+                                        {puedeReasignarLead(lead.vendedor) && (
                                           <button
                                             onClick={(e) => {
                                               e.stopPropagation();
@@ -4859,13 +4795,13 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                 </h3>
                 <div className="space-y-3">
                   {(() => {
-                    const teamFilter = ["owner", "director"].includes(rolActual)
+                    const teamFilter = veTodoYo
                       ? selectedTeam
                       : undefined;
                     const filteredLeads = getFilteredLeadsByTeam(teamFilter);
                     
                     const vendedoresEnScope = users.filter(
-                      (u) => u.role === "vendedor" && visibleUserIds.includes(u.id)
+                      (u) => recibeLeads(u) && visibleUserIds.includes(u.id)
                     );
                     
                     const ranking = vendedoresEnScope
@@ -4926,7 +4862,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                 </div>
                 {(() => {
                   const vendedoresEnScope = users.filter(
-                    (u) => u.role === "vendedor" && visibleUserIds.includes(u.id)
+                    (u) => recibeLeads(u) && visibleUserIds.includes(u.id)
                   );
                   return vendedoresEnScope.length === 0 && (
                     <p className="text-gray-500 text-center py-8">
@@ -4938,7 +4874,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             </div>
           )}
         {/* Sección Asignar Tareas - Para Superiores */}
-{activeSection === "asignar_tareas" && modulo("asignar_tareas") && (["supervisor", "gerente", "director", "owner"].includes(rolActual)) && (
+{activeSection === "asignar_tareas" && modulo("asignar_tareas") && puede(currentUser, "seguimiento", "reasignar") && (
   <div className="space-y-6">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
@@ -5180,7 +5116,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
 )}
 
         {/* Sección Análisis Diario - Owner / Director / Gerente (solo su equipo) */}
-  {activeSection === "analytics" && modulo("analytics") && (isOwner() || currentUser?.role === "director" || currentUser?.role === "gerente") && (
+  {activeSection === "analytics" && modulo("analytics") && puede(currentUser, "reportes", "ver") && (
   <div className="space-y-6">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-2xl sm:text-3xl font-bold text-gray-800">Reportes</h2>
@@ -5191,17 +5127,17 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
           <h3 className="text-xl font-semibold text-gray-800">
-            Leads por {gerenciaReportNivel === 'gerencia' ? 'Gerencia' : 'Supervisor'} y Proveedor
+            Leads por {gerenciaReportNivel === 'gerencia' ? 'equipo' : 'subequipo'} y Proveedor
           </h3>
           <p className="text-sm text-gray-500">
-            Cuántos leads entró cada {gerenciaReportNivel === 'gerencia' ? 'gerencia' : 'supervisor'}, desglosado por fuente
+            Cuántos leads entró cada {gerenciaReportNivel === 'gerencia' ? 'equipo' : 'subequipo'}, desglosado por fuente
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex bg-gray-100 rounded-lg p-1">
             {([
-              { v: 'gerencia', label: 'Gerencia' },
-              { v: 'supervisor', label: 'Supervisor' },
+              { v: 'gerencia', label: 'Equipo' },
+              { v: 'supervisor', label: 'Subequipo' },
             ] as const).map((n) => (
               <button
                 key={n.v}
@@ -5268,34 +5204,29 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
         const fromMs = from.getTime();
         const toMs = to.getTime();
 
-        // Sube por la jerarquía hasta encontrar el rol pedido
-        const subirHasta = (uid: number | null | undefined, rol: string): number | null => {
+        // Sube por la jerarquía hasta el líder que corresponde (por alcance del rol, no por nombre)
+        const subirHasta = (uid: number | null | undefined, cumple: (u: Usuario) => boolean): number | null => {
           if (!uid) return null;
           let u = userById.get(uid);
           let safety = 0;
           while (u && safety < 10) {
-            if (u.role === rol) return u.id;
+            if (cumple(u)) return u.id;
             if (!u.reportsTo) return null;
             u = userById.get(u.reportsTo);
             safety++;
           }
           return null;
         };
-        const findGerenciaId = (uid: number | null | undefined) => subirHasta(uid, 'gerente');
-        const findSupervisorId = (uid: number | null | undefined) => subirHasta(uid, 'supervisor');
+        const findGerenciaId = (uid: number | null | undefined) => subirHasta(uid, esCabeza);
+        const findSupervisorId = (uid: number | null | undefined) => subirHasta(uid, esSublider);
 
         const porSupervisor = gerenciaReportNivel === 'supervisor';
-        const rolNivel = porSupervisor ? 'supervisor' : 'gerente';
-        const etiquetaNivel = porSupervisor ? 'Supervisor' : 'Gerencia';
+        const etiquetaNivel = porSupervisor ? 'Subequipo' : 'Equipo';
 
-        // Un gerente solo ve lo suyo; owner/director ven todo.
-        // En modo supervisor, el gerente ve los supervisores que cuelgan de él.
-        const esGerente = currentUser?.role === 'gerente';
+        // Quien ve todo, ve todos los equipos; un líder, los de su equipo.
         const gerentesVisibles = users.filter((u) => {
-          if (u.role !== rolNivel) return false;
-          if (!esGerente) return true;
-          if (!porSupervisor) return u.id === currentUser?.id;
-          return findGerenciaId(u.id) === currentUser?.id;
+          if (!(porSupervisor ? esSublider(u) : esCabeza(u))) return false;
+          return veTodoYo || visibleUserIds.includes(u.id);
         });
 
         // Leads del período
@@ -5317,8 +5248,8 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
           // La gerencia siempre se calcula, para el filtro de permisos
           const gerId: number | null = lead.vendedor ? findGerenciaId(lead.vendedor) : null;
 
-          // Si es gerente, los leads de otras gerencias no se cuentan en ningún lado
-          if (esGerente && gerId !== currentUser?.id) continue;
+          // Quien no ve todo solo cuenta los leads de su gente
+          if (!veTodoYo && !(lead.vendedor && visibleUserIds.includes(lead.vendedor))) continue;
 
           // El agrupador cambia según el nivel elegido
           let gid: number | null = gerId;
@@ -5625,7 +5556,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                         <option value="todos">Todos los equipos</option>
                         <option value="sin_equipo">Sin equipo asignado</option>
                         {users
-                          .filter((u) => u.role === "gerente" && getVisibleUsers().some((vu) => vu.id === u.id))
+                          .filter((u) => esCabeza(u) && getVisibleUsers().some((vu) => vu.id === u.id))
                           .map((gerente) => {
                             const teamCount = users.filter((u) => {
                               const teamUserIds = getTeamUserIds(gerente.id.toString());
@@ -5652,12 +5583,12 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                         className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                       >
                         <option value="todos">Todos los roles</option>
-                        {Object.entries(roles).map(([key, label]) => {
-                          const roleCount = getVisibleUsers().filter((u) => u.role === key).length;
+                        {rolesActivos().map((r) => {
+                          const roleCount = getVisibleUsers().filter((u) => Number(u.role_id) === r.id).length;
                           if (roleCount === 0) return null;
                           return (
-                            <option key={key} value={key}>
-                              {label} ({roleCount})
+                            <option key={r.id} value={String(r.id)}>
+                              {r.nombre} ({roleCount})
                             </option>
                           );
                         })}
@@ -5718,8 +5649,8 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                               </div>
                             </td>
                             <td className="px-4 py-4">
-                              <span className="inline-flex px-2 py-1 text-xs font-semibold rounded-full bg-blue-100 text-blue-800">
-                                {roles[user.role] || user.role}
+                              <span className="inline-flex px-2 py-1 text-xs font-semibold rounded-full text-white" style={{ backgroundColor: colorRol(user) }}>
+                                {nombreRol(user)}
                               </span>
                             </td>
                             <td className="px-4 py-4">
@@ -5730,7 +5661,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                                       Equipo {manager.name}
                                     </span>
                                     <div className="text-xs text-gray-500">
-                                      Reporta a: {manager.name} ({roles[manager.role] || manager.role})
+                                      Reporta a: {manager.name} ({nombreRol(manager)})
                                     </div>
                                   </div>
                                 ) : (
@@ -5750,7 +5681,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                                   {user.active ? "Activo" : "Inactivo"}
                                 </span>
                                 <EstadoAcceso u={{ ...(user as UsuarioAcceso), active: true }} />
-                                {user.role === "vendedor" && !Number(user.active) && (
+                                {recibeLeads(user) && !Number(user.active) && (
                                   <button
                                     onClick={async () => {
                                       try {
@@ -5764,13 +5695,13 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                                       }
                                     }}
                                     className="px-2 py-1 text-xs rounded bg-green-100 text-green-700 hover:bg-green-200"
-                                    title="Activar vendedor"
+                                    title="Activar usuario"
                                   >
                                     Activar
                                   </button>
                                 )}
                               </div>
-                              {user.role === "vendedor" && !user.active && (
+                              {recibeLeads(user) && !user.active && (
                                 <div className="text-xs text-orange-600 mt-1">
                                   No recibe leads nuevos
                                 </div>
@@ -5780,7 +5711,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                               )}
                             </td>
                             <td className="px-4 py-4">
-                              {user.role === "vendedor" ? (
+                              {recibeLeads(user) ? (
                                 <div className="text-sm">
                                   <div className="flex items-center space-x-2">
                                     <span>{userLeads.length} leads</span>
@@ -5808,7 +5739,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                                 >
                                   <Edit3 size={16} />
                                 </button>
-                                {canManageUsers() && user.id !== currentUser?.id && !["owner", "dueño"].includes(user.role) && !!user.active && (
+                                {puede(currentUser, "usuarios", "editar") && user.id !== currentUser?.id && !esOwner(user) && !!user.active && (
                                   <button
                                     onClick={() => openDeleteConfirm(user)}
                                     className="p-1 text-red-600 hover:text-red-800"
@@ -5831,10 +5762,10 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
           </div>
         )}
     {/* WhatsApp Admin */}
-{activeSection === "whatsapp_conexion" && !WHATSAPP_BOT_URL && modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual)) && (
+{activeSection === "whatsapp_conexion" && !WHATSAPP_BOT_URL && modulo("whatsapp_bot") && puede(currentUser, "whatsapp", "editar") && (
   <WhatsAppConexion />
 )}
-{activeSection === "whatsapp_admin" && !!WHATSAPP_BOT_URL && modulo("whatsapp_bot") && (isOwner() || ["director", "gerente"].includes(rolActual)) && (
+{activeSection === "whatsapp_admin" && !!WHATSAPP_BOT_URL && modulo("whatsapp_bot") && puede(currentUser, "whatsapp", "editar") && (
   <div className="space-y-6">
     <WhatsAppAdmin
       botApiUrl={WHATSAPP_BOT_URL}
@@ -5859,17 +5790,23 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
   />
 )}
     {/* Configuración del CRM (rubro, etapas, campos, marca...) */}
-{activeSection === "llamador" && modulo("llamador") && (isOwner() || ["director", "gerente"].includes(rolActual)) && (
+{activeSection === "llamador" && modulo("llamador") && puede(currentUser, "reportes", "ver") && puede(currentUser, "leads", "reasignar") && (
   <Suspense fallback={<div className="p-6 text-sm text-gray-500">Cargando…</div>}><LlamadorCRM /></Suspense>
 )}
 {activeSection === "turnos" && modulo("agenda") && (
   <Suspense fallback={<div className="p-6 text-sm text-gray-500">Cargando…</div>}><TurnosCRM /></Suspense>
 )}
-{activeSection === "configuracion" && (isOwner() || currentUser?.role === "director") && (
+{activeSection === "roles" && puede(currentUser, "roles", "ver") && (
+  <RolesPermisos yo={currentUser} onCambio={() => { cargarRoles().catch(() => {}); refrescarMisPermisos(); listUsers().then((uu) => setUsers(uu || [])).catch(() => {}); }} />
+)}
+{activeSection === "auditoria" && puede(currentUser, "auditoria", "ver") && (
+  <Auditoria />
+)}
+{activeSection === "configuracion" && puede(currentUser, "configuracion", "editar") && (
   <Configuracion onMarcaCambiada={recargarTenant} />
 )}
     {/* Agente IA */}
-{activeSection === "agente" && modulo("agente_ia") && (isOwner() || ["director", "gerente"].includes(rolActual)) && (
+{activeSection === "agente" && modulo("agente_ia") && puede(currentUser, "agente_ia", "ver") && (
   <AgentInbox
     currentUser={currentUser}
     onAbrirLead={(id: number) => {
@@ -5881,21 +5818,20 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
   />
 )}
 {/* Sección Gestión de Metas */}
-{activeSection === "metas" && modulo("metas") && (["supervisor", "gerente", "director", "owner"].includes(rolActual)) && (
+{activeSection === "metas" && modulo("metas") && puede(currentUser, "metas", "ver") && !soloPropios(currentUser) && (
   <div className="space-y-6">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-2xl sm:text-3xl font-bold text-gray-800">🎯 Gestión de Metas</h2>
       <div className="flex flex-wrap items-center gap-2">
         {/* Selector de equipo para owner/director */}
-        {["owner", "director"].includes(rolActual) && (
+        {veTodoYo && (
           <select
             value={selectedTeam}
             onChange={(e) => setSelectedTeam(e.target.value)}
             className="px-4 py-2 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-purple-500"
           >
             <option value="todos">📊 Todos los equipos</option>
-            {users
-              .filter((u) => u.role === "gerente")
+            {cabezasDeEquipo()
               .map((gerente) => (
                 <option key={gerente.id} value={gerente.id.toString()}>
                   👔 Equipo {gerente.name}
@@ -5903,7 +5839,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
               ))}
           </select>
         )}
-        {currentUser?.role === "owner" && (
+        {puede(currentUser, "metas", "editar") && (
           <button
             onClick={() => {
               setEditingMeta(null);
@@ -5938,14 +5874,8 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
           if (selectedTeam !== "todos") {
             const teamUserIds = getTeamUserIds(selectedTeam);
             metasDelMes = metasDelMes.filter(m => teamUserIds.includes(m.vendedor_id));
-          } else if (currentUser?.role === "supervisor") {
-            // Supervisor solo ve sus vendedores directos
-            const misVendedores = users.filter((u) => 
-              u.role === "vendedor" && u.reportsTo === currentUser.id
-            ).map((u) => u.id);
-            metasDelMes = metasDelMes.filter(m => misVendedores.includes(m.vendedor_id));
-          } else if (currentUser?.role === "gerente") {
-            // Gerente ve todo su equipo
+          } else if (!veTodoYo) {
+            // Un líder ve las metas de todo su equipo
             const visibleIds = getAccessibleUserIds(currentUser);
             metasDelMes = metasDelMes.filter(m => visibleIds.includes(m.vendedor_id));
           }
@@ -5994,25 +5924,25 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
       // Determinar qué gerentes mostrar
       let gerentesAMostrar: Usuario[] = [];
       
-      if (["owner", "director"].includes(rolActual)) {
+      if (veTodoYo) {
         if (selectedTeam === "todos") {
-          gerentesAMostrar = users.filter((u) => u.role === "gerente");
+          gerentesAMostrar = cabezasDeEquipo();
         } else {
           const gerente = users.find((u) => u.id.toString() === selectedTeam);
           if (gerente) gerentesAMostrar = [gerente];
         }
-      } else if (currentUser?.role === "gerente") {
-        gerentesAMostrar = [currentUser];
-      } else if (currentUser?.role === "supervisor") {
+      } else if (esCabeza(currentUser)) {
+        gerentesAMostrar = [currentUser as Usuario];
+      } else if (esSublider(currentUser)) {
         // Supervisor solo ve su propia sección, no necesita ver gerentes
         // Se manejará abajo con una vista especial para supervisores
         gerentesAMostrar = [];
       }
 
       // Vista especial para supervisores (solo sus vendedores directos)
-      if (currentUser?.role === "supervisor") {
-        const misVendedores = users.filter((u) => 
-          u.role === "vendedor" && u.reportsTo === currentUser.id
+      if (currentUser && esSublider(currentUser)) {
+        const misVendedores = users.filter((u) =>
+          recibeLeads(u) && getDescendantUserIds(currentUser.id, childrenIndex).includes(u.id)
         );
         
         const metasDeMisVendedores = metas.filter(m => 
@@ -6147,7 +6077,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
         // Obtener todos los vendedores de este gerente (incluyendo los de supervisores)
         const descendientes = getDescendantUserIds(gerente.id, childrenIndex);
         const vendedoresDelEquipo = users.filter((u) => 
-          u.role === "vendedor" && descendientes.includes(u.id)
+          recibeLeads(u) && descendientes.includes(u.id)
         );
 
         // Calcular estadísticas del equipo
@@ -6168,7 +6098,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
 
         // Agrupar vendedores por supervisor
         const supervisores = users.filter((u) => 
-          u.role === "supervisor" && u.reportsTo === gerente.id
+          esSublider(u) && u.reportsTo === gerente.id
         );
 
         return (
@@ -6215,7 +6145,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                 <div className="space-y-4">
                   {supervisores.map((supervisor) => {
                     const vendedoresDelSupervisor = users.filter((u) => 
-                      u.role === "vendedor" && u.reportsTo === supervisor.id
+                      recibeLeads(u) && u.reportsTo === supervisor.id
                     );
 
                     if (vendedoresDelSupervisor.length === 0) return null;
@@ -6381,7 +6311,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                   {/* Vendedores que reportan directamente al gerente */}
                   {(() => {
                     const vendedoresDirectos = users.filter((u) => 
-                      u.role === "vendedor" && u.reportsTo === gerente.id
+                      recibeLeads(u) && u.reportsTo === gerente.id
                     );
 
                     if (vendedoresDirectos.length === 0) return null;
@@ -6669,7 +6599,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             if (selectedTeam !== "todos") {
               const teamUserIds = getTeamUserIds(selectedTeam);
               metasDelMes = metasDelMes.filter(m => teamUserIds.includes(m.vendedor_id));
-            } else if (!["owner", "director"].includes(rolActual)) {
+            } else if (!veTodoYo) {
               const visibleIds = getAccessibleUserIds(currentUser);
               metasDelMes = metasDelMes.filter(m => visibleIds.includes(m.vendedor_id));
             }
@@ -6801,7 +6731,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                 </div>
                 <div>
                   <h3 id="baja-titulo" className="text-lg font-semibold text-gray-800">Dar de baja a {userToDelete.name}</h3>
-                  <p className="text-sm text-gray-600">{roles[userToDelete.role] || userToDelete.role} · {userToDelete.email}</p>
+                  <p className="text-sm text-gray-600">{nombreRol(userToDelete)} · {userToDelete.email}</p>
                 </div>
               </div>
 
@@ -7541,8 +7471,8 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                   <ul className="text-xs text-blue-700 space-y-1">
                     <li>• Este lead aparecerá marcado como "Creado por {currentUser?.name}"</li>
                     <li>• Solo puedes asignar a vendedores activos de tu scope/equipo</li>
-                    {currentUser?.role === "vendedor" && (
-                      <li>• Como vendedor, puedes crear leads pero solo asignártelos a ti mismo</li>
+                    {soloPropios(currentUser) && (
+                      <li>• Con tu rol podés crear leads pero solo asignártelos a vos</li>
                     )}
                   </ul>
                 </div>
@@ -7672,21 +7602,21 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                     value={modalRole}
                     disabled={editingUser?.id === currentUser?.id}
                     onChange={(e) => {
-                      const newRole = e.target.value as typeof modalRole;
+                      const newRole = Number(e.target.value);
                       setModalRole(newRole);
                       const validManagers = validManagersByRole(newRole);
                       setModalReportsTo(validManagers[0]?.id ?? null);
                     }}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                   >
-                    {rolesParaModal(editingUser).map((role: string) => (
-                      <option key={role} value={role}>
-                        {roles[role] || role}
+                    {rolesParaModal(editingUser).map((rid) => (
+                      <option key={rid} value={rid}>
+                        {rolPorId(rid)?.nombre || nombreRol(editingUser)}
                       </option>
                     ))}
                   </select>
                 </div>
-                {modalRole !== "owner" && (
+                {modalRole !== OWNER_ID && (
                   <div>
                     <label htmlFor="u-reports" className="block text-sm font-medium text-gray-700 mb-1">
                       Reporta a *
@@ -7703,7 +7633,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                     >
                       {validManagersByRole(modalRole).map((manager) => (
                         <option key={manager.id} value={manager.id}>
-                          {manager.name} ({roles[manager.role] || manager.role})
+                          {manager.name} ({nombreRol(manager)})
                         </option>
                       ))}
                     </select>
@@ -7725,50 +7655,21 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                   Un usuario inactivo no puede entrar ni recibe leads; al desactivarlo, sus leads abiertos se reparten.
                 </p>
 
-                <div className="bg-gray-50 border border-gray-200 rounded-lg p-3">
-                  <h4 className="text-sm font-medium text-gray-800 mb-2">
-                    Permisos del rol {roles[modalRole] || modalRole}:
-                  </h4>
-                  <ul className="text-xs text-gray-600 space-y-1">
-                    {modalRole === "owner" && (
-                      <>
-                        <li>• Acceso completo al sistema</li>
-                        <li>• Gestión total de usuarios y equipos</li>
-                        <li>• Visualización de todos los datos</li>
-                        <li>• Puede eliminar leads</li>
-                      </>
-                    )}
-                    {modalRole === "director" && (
-                      <>
-                        <li>• Gestión de gerentes, supervisores y vendedores</li>
-                        <li>• Visualización de todos los equipos</li>
-                        <li>• Creación y asignación de leads</li>
-                        <li>• Puede eliminar leads</li>
-                      </>
-                    )}
-                    {modalRole === "gerente" && (
-                      <>
-                        <li>• Gestión de supervisores y vendedores de su equipo</li>
-                        <li>• Visualización de su equipo completo</li>
-                        <li>• Creación y asignación de leads a su equipo</li>
-                      </>
-                    )}
-                    {modalRole === "supervisor" && (
-                      <>
-                        <li>• Gestión de vendedores directos</li>
-                        <li>• Visualización de su equipo directo</li>
-                        <li>• Creación y asignación de leads a su equipo</li>
-                      </>
-                    )}
-                    {modalRole === "vendedor" && (
-                      <>
-                        <li>• Gestión de sus propios leads</li>
-                        <li>• Creación de leads (autoasignados)</li>
-                        <li>• Visualización de su propio ranking</li>
-                      </>
-                    )}
-                  </ul>
-                </div>
+                {(() => {
+                  const r = rolPorId(modalRole);
+                  if (!r) return null;
+                  const ALC = { todos: "Ve todos los leads", equipo: "Ve los leads de su equipo", propios: "Ve solo sus leads" } as const;
+                  return (
+                    <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 text-xs text-gray-600 space-y-1">
+                      <p className="text-sm font-medium text-gray-800">Rol {r.nombre}</p>
+                      <p>• {r.id === OWNER_ID ? "Acceso completo a todo el CRM" : ALC[r.alcance]}</p>
+                      <p>• {r.recibe_leads ? "Recibe leads en el reparto automático" : "No recibe leads del reparto automático"}</p>
+                      {puede(currentUser, "roles", "ver") && (
+                        <p>• Los permisos de cada rol se cambian en <strong>Roles y permisos</strong>.</p>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="flex space-x-3 pt-6">
@@ -8854,7 +8755,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
                         {nota.texto}
                       </p>
                     </div>
-                    {(esNotaPropia || canManageUsers()) && (
+                    {(esNotaPropia || puede(currentUser, "seguimiento", "eliminar")) && (
                       <button
                         onClick={() => handleEliminarNota(leadParaNotas.id, nota.id)}
                         className="ml-2 p-1 text-red-600 hover:text-red-800"
@@ -8933,7 +8834,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
           >
             <option value="">Seleccionar vendedor</option>
             {getVisibleUsers()
-              .filter((u) => u.role === "vendedor" && u.active)
+              .filter((u) => recibeLeads(u) && u.active)
               .map((vendedor) => (
                 <option key={vendedor.id} value={vendedor.id}>
                   {vendedor.name} - {userById.get(vendedor.reportsTo)?.name || 'Sin supervisor'}
@@ -9115,7 +9016,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
           </label>
           <div className="space-y-2 max-h-48 overflow-y-auto border border-gray-200 rounded-lg p-3">
             {getVisibleUsers()
-              .filter((u) => u.role === "vendedor" && u.active)
+              .filter((u) => recibeLeads(u) && u.active)
               .map((vendedor) => {
                 const tareasActuales = tareasPendientes.filter(
                   t => t.asignadoA === vendedor.id && !t.completada
@@ -9496,16 +9397,16 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
             onChange={(e) => setEquipoDestinoReasignacion(e.target.value)}
             className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
           >
-            <option value="">-- Selecciona un gerente/supervisor --</option>
-            {/* Filtrar solo gerentes y supervisores activos */}
+            <option value="">-- Elegí un líder de equipo --</option>
+            {/* Líderes activos (roles con alcance de equipo) */}
             {users
-              .filter(u => (u.role === 'gerente' || u.role === 'supervisor') && u.active !== false)
+              .filter(u => esLider(u) && u.active !== false)
               .map(gerente => {
                 const cantidadVendedores = getVendedoresBajoLider(gerente.id).length;
                 
                 return (
                   <option key={gerente.id} value={gerente.id}>
-                    {gerente.name} ({roles[gerente.role]}) - {cantidadVendedores} vendedor{cantidadVendedores !== 1 ? 'es' : ''}
+                    {gerente.name} ({nombreRol(gerente)}) - {cantidadVendedores} vendedor{cantidadVendedores !== 1 ? 'es' : ''}
                   </option>
                 );
               })}

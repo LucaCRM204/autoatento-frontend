@@ -1,10 +1,19 @@
-﻿import { api } from "../api";
+import { api } from "../api";
 
 export type User = {
   id: number;
   name: string;
   email: string;
-  role: string;
+  role: string; // valor viejo, solo informativo: decidir siempre con permisos.ts
+  role_id?: number | null;
+  rol_nombre?: string | null;
+  rol_color?: string | null;
+  rol_alcance?: string | null;
+  recibe_leads?: number | boolean | null;
+  // Solo en el usuario logueado (login / me)
+  alcance?: string | null;
+  permisos?: Record<string, string[]> | null;
+  rol?: { id: number | null; nombre: string; color: string } | null;
   reportsTo: number | null;
   active: number | boolean;
   // Estado de acceso (solo lo reciben dueño, admin y gerentes)

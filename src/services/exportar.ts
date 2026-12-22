@@ -5,8 +5,6 @@
  */
 import { api } from "../api";
 
-export const ROLES_EXPORTAN = ["owner", "director", "gerente", "supervisor"];
-
 export interface FiltrosExport {
   estado?: string;
   fuente?: string;

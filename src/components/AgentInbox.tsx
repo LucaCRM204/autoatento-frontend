@@ -10,6 +10,7 @@
  * - Corridas: cada vez que el agente analizó un lead y qué concluyó.
  * - Ajustes (owner/director): modo, SLA, horario, tope diario, instrucciones.
  */
+import { puede } from '../permisos';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { mensajeDeError, pedirTexto } from '../ui/avisos';
 import { Bot, Check, X, RefreshCw, Clock, AlertTriangle, Send, Search, CheckCircle2, XCircle } from 'lucide-react';
@@ -166,7 +167,7 @@ function hace(iso: string): string {
 const errorDe = (e: unknown, fallback: string) => mensajeDeError(e, fallback);
 
 export default function AgentInbox({ currentUser, onAbrirLead }: Props) {
-  const puedeConfigurar = ['owner', 'director'].includes(currentUser?.role ?? '');
+  const puedeConfigurar = puede(currentUser, 'agente_ia', 'editar');
 
   const [tab, setTab] = useState<'pendientes' | 'historial' | 'corridas' | 'ajustes'>('pendientes');
   const [status, setStatus] = useState<Status | null>(null);

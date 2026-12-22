@@ -23,6 +23,12 @@ interface UseRealtimeOptions {
   onLeadUpdated?: (lead: LeadSocket) => void;
   onLeadDeleted?: (leadId: number) => void;
   onNotification?: (notification: RealtimeNotification) => void;
+  /** Alguien cambió roles o permisos de la cuenta (nombre, color, permisos, orden). */
+  onRolesActualizados?: () => void;
+  /** Se creó, editó o dio de baja un usuario (o se le cambió el rol). */
+  onUsuariosActualizados?: (data: { userId?: number }) => void;
+  /** Cambió algo de MI acceso: se recargan mis permisos sin volver a entrar. */
+  onPermisosActualizados?: () => void;
   /** Token de la sesión: el socket se (re)conecta cuando cambia. Si no se pasa, usa el de localStorage. */
   token?: string | null;
 }
@@ -67,6 +73,9 @@ export function useRealtime(options: UseRealtimeOptions = {}) {
     newSocket.on('lead:created', (lead: LeadSocket) => optionsRef.current.onLeadCreated?.(lead));
     newSocket.on('lead:updated', (lead: LeadSocket) => optionsRef.current.onLeadUpdated?.(lead));
     newSocket.on('lead:deleted', (leadId: number) => optionsRef.current.onLeadDeleted?.(leadId));
+    newSocket.on('roles:actualizados', () => optionsRef.current.onRolesActualizados?.());
+    newSocket.on('usuarios:actualizados', (d: { userId?: number }) => optionsRef.current.onUsuariosActualizados?.(d || {}));
+    newSocket.on('permisos:actualizados', () => optionsRef.current.onPermisosActualizados?.());
 
     newSocket.on('notification', (notification: RealtimeNotification) => {
       setNotifications(prev => [notification, ...prev]);

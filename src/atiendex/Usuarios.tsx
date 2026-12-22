@@ -3,6 +3,10 @@
  *   Dueño/a (owner) · Encargado/a (gerente: configura la agenda) · Equipo (vendedor: agenda, clientes y mensajes).
  * Las contraseñas nunca se ven: se invita por email o se manda un link (ver AccesosUsuario).
  */
+import { esOwner, nombreRol, puede, soloPropios, veTodo, type ConRol } from '../permisos';
+
+/** Roles fijos de la plataforma (ids, no nombres): encargado = gerente (3), equipo = vendedor (5). */
+const IDS_ATX = { encargado: 3, equipo: 5 } as const;
 import { useCallback, useEffect, useState } from 'react';
 import { UserPlus } from 'lucide-react';
 import { api } from '../api';
@@ -12,19 +16,19 @@ import { LinkCopiable } from '../components/LinkCopiable';
 import { Boton, Campo, Cargando, Modal, Tarjeta } from './ui';
 import { avisar, confirmar, mensajeDeError } from '../ui/avisos';
 
-const ROL: Record<string, string> = { owner: 'Dueño/a', dueño: 'Dueño/a', director: 'Admin', gerente: 'Encargado/a', supervisor: 'Equipo', vendedor: 'Equipo' };
 
-export default function Usuarios({ yo }: { yo: { id: number; role: string } }) {
+type Yo = ConRol & { id: number };
+
+export default function Usuarios({ yo }: { yo: Yo }) {
   const [lista, setLista] = useState<User[] | null>(null);
   const [nuevo, setNuevo] = useState(false);
   const [editando, setEditando] = useState<User | null>(null);
-  const gestor = ['owner', 'dueño', 'director', 'gerente'].includes(yo.role);
+  const gestor = puede(yo, 'usuarios', 'ver') && !soloPropios(yo);
   /** Las mismas reglas que el backend (routes/users.js): un encargado solo maneja al equipo que invitó. */
   const puedeEditar = (u: User) => {
-    if (u.id === yo.id || ['owner', 'dueño'].includes(u.role)) return false;
-    if (['owner', 'dueño'].includes(yo.role)) return true;
-    if (yo.role === 'director') return true;
-    if (yo.role === 'gerente') return ['supervisor', 'vendedor'].includes(u.role) && Number(u.reportsTo) === Number(yo.id);
+    if (u.id === yo.id || esOwner(u) || !puede(yo, 'usuarios', 'editar')) return false;
+    if (veTodo(yo)) return true;
+    if (!soloPropios(yo)) return Number(u.reportsTo) === Number(yo.id);
     return false;
   };
   const cargar = useCallback(async () => { try { setLista(await listUsers()); } catch (e) { avisar(mensajeDeError(e), 'error'); } }, []);
@@ -39,7 +43,7 @@ export default function Usuarios({ yo }: { yo: { id: number; role: string } }) {
             <li key={u.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
               <span className="min-w-0">
                 <span className="block font-semibold">{u.name}{u.id === yo.id ? ' (vos)' : ''}</span>
-                <span className="block truncate text-xs text-atx-suave">{u.email || '—'} · {ROL[u.role] || u.role}</span>
+                <span className="block truncate text-xs text-atx-suave">{u.email || '—'} · {nombreRol(u)}</span>
               </span>
               <span className="flex items-center gap-2">
                 <span className="atx-hoja rounded-full px-1"><EstadoAcceso u={u as UsuarioAcceso} /></span>
@@ -74,17 +78,17 @@ export default function Usuarios({ yo }: { yo: { id: number; role: string } }) {
   );
 }
 
-function Invitar({ yo, onClose, onListo }: { yo: { id: number; role: string }; onClose: () => void; onListo: () => void }) {
+function Invitar({ yo, onClose, onListo }: { yo: Yo; onClose: () => void; onListo: () => void }) {
   const [nombre, setNombre] = useState('');
   const [email, setEmail] = useState('');
   const [rol, setRol] = useState<'gerente' | 'vendedor'>('vendedor');
   const [link, setLink] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
-  const puedeEncargado = ['owner', 'dueño', 'director'].includes(yo.role);
+  const puedeEncargado = veTodo(yo);
   const guardar = async () => {
     setEnviando(true);
     try {
-      const u = await createUser({ name: nombre.trim(), email: email.trim(), role: puedeEncargado ? rol : 'vendedor', reportsTo: yo.id });
+      const u = await createUser({ name: nombre.trim(), email: email.trim(), role_id: puedeEncargado && rol === 'gerente' ? IDS_ATX.encargado : IDS_ATX.equipo, reportsTo: yo.id });
       onListo();
       if (u.invitacion?.enviada) { avisar(`Le mandamos la invitación a ${email.trim()}`, 'ok'); onClose(); } else if (u.invitacion?.link) setLink(u.invitacion.link);
       else onClose();

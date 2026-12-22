@@ -3,7 +3,7 @@
  *
  * Edita lo que viene de la plantilla del rubro: marca (nombre y logo),
  * etapas del embudo, campos, etiquetas, fuentes, plantillas de WhatsApp y
- * textos (vocabulario y nombres de roles). La pestaña IA muestra las respuestas
+ * textos (vocabulario; los roles están en Roles y permisos). La pestaña IA muestra las respuestas
  * del mes, "Pedir más respuestas" y la información del negocio que usa el bot
  * (los prompts, el modelo y el cupo los define el superadmin).
  * Cada sección se guarda por separado (PUT /api/configuracion/crm) y se puede
@@ -55,9 +55,6 @@ const ETAPAS_SISTEMA: Record<string, string> = { nuevo: 'abierta', vendido: 'gan
 const VOCAB_LABEL: Record<string, string> = {
   lead: 'Lead (singular)', leads: 'Leads (plural)', item: 'Lo que consulta (ej. Modelo, Propiedad)',
   item_plural: 'Plural de lo anterior', venta: 'Venta', ventas: 'Ventas', cliente: 'Cliente',
-};
-const ROL_LABEL: Record<string, string> = {
-  owner: 'Dueño', director: 'Admin', gerente: 'Gerente', supervisor: 'Supervisor', vendedor: 'Vendedor',
 };
 
 const input = 'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none';
@@ -123,7 +120,7 @@ export default function Configuracion({ onMarcaCambiada }: { onMarcaCambiada?: (
       <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-2">
         {SECCIONES.filter((s) => (s.key !== 'ia' && s.key !== 'bot') || vista.ia).map((s) => {
           const tocada = s.key === 'ia' || s.key === 'bot' ? false
-            : s.key === 'textos' ? personalizado.includes('vocabulario') || personalizado.includes('roles')
+            : s.key === 'textos' ? personalizado.includes('vocabulario')
             : personalizado.includes(s.key);
           return (
             <button key={s.key} onClick={() => setSeccion(s.key)}
@@ -529,8 +526,7 @@ function Plantillas({ vista, guardar }: { vista: Vista; guardar: Guardar }) {
 
 function Textos({ vista, guardar }: { vista: Vista; guardar: Guardar }) {
   const [voc, setVoc] = useState<Record<string, string>>({ ...vista.crm.vocabulario });
-  const [rls, setRls] = useState<Record<string, string>>({ ...vista.crm.roles });
-  useEffect(() => { setVoc({ ...vista.crm.vocabulario }); setRls({ ...vista.crm.roles }); }, [vista.crm.vocabulario, vista.crm.roles]);
+  useEffect(() => { setVoc({ ...vista.crm.vocabulario }); }, [vista.crm.vocabulario]);
   const ed = vista.puede_editar;
   const clavesVoc = useMemo(() => Object.keys(VOCAB_LABEL), []);
   return (
@@ -546,22 +542,10 @@ function Textos({ vista, guardar }: { vista: Vista; guardar: Guardar }) {
           ))}
         </div>
       </div>
-      <div>
-        <h4 className="text-sm font-semibold text-gray-800 mb-2">Nombres de los roles</h4>
-        <p className="text-xs text-gray-500 mb-2">Solo cambia cómo se muestran (ej. "Asesor" en vez de "Vendedor"); los permisos son los mismos.</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {Object.keys(ROL_LABEL).map((k) => (
-            <div key={k}>
-              <label className="block text-xs text-gray-600 mb-1">{ROL_LABEL[k]}</label>
-              <input className={input} maxLength={30} disabled={!ed} value={rls[k] || ''} onChange={(e) => setRls((r) => ({ ...r, [k]: e.target.value }))} />
-            </div>
-          ))}
-        </div>
-      </div>
-      <Pie vista={vista} secciones={['vocabulario', 'roles']}
+      <p className="text-xs text-gray-500">Los nombres, colores y permisos de los roles se cambian en <strong>Roles y permisos</strong>.</p>
+      <Pie vista={vista} secciones={['vocabulario']}
         valor={() => ({
           vocabulario: Object.fromEntries(Object.entries(voc).filter(([, x]) => x?.trim())),
-          roles: Object.fromEntries(Object.entries(rls).filter(([, x]) => x?.trim())),
         })}
         guardar={guardar} />
     </div>

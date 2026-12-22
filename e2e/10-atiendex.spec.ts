@@ -131,7 +131,7 @@ test.describe.serial('Atiendex', () => {
     expect((await page.request.get(`${d.api}/t/${d.atx.slug}/agenda/resumen`, { headers: h })).ok()).toBeTruthy();
   });
 
-  test('una cuenta del CRM con el módulo de agenda ve "Turnos (Atiendex)" con el tema claro', async ({ page }) => {
+  test('una cuenta del CRM no ve "Turnos (Atiendex)" aunque le prendan el módulo (Atiendex queda oculto en Alluma CRM)', async ({ page }) => {
     const d = datos();
     const tk = await tokenSuperadmin(page);
     const r = await page.request.patch(`${d.api}/superadmin/tenants/${d.wa.id}`, { headers: { Authorization: `Bearer ${tk}` }, data: { modulos: { agenda: true } } });
@@ -141,9 +141,8 @@ test.describe.serial('Atiendex', () => {
     await page.getByLabel('Contraseña').fill(d.password);
     await page.getByRole('button', { name: 'Iniciar Sesión' }).click();
     await expect(page.getByRole('button', { name: 'Cerrar Sesión' })).toBeAttached();
-    await page.getByRole('navigation').getByRole('button', { name: /^Turnos \(Atiendex\)/ }).click();
-    await expect(page.locator('.atx.atx-claro')).toBeVisible();
-    await expect(page.getByTestId('grilla-agenda').or(page.getByText(/Armemos tu recepcionista|Todavía no hay profesionales/).first())).toBeVisible();
+    await expect(page.getByRole('navigation').getByRole('button', { name: /^Leads/ })).toBeVisible();
+    await expect(page.getByRole('navigation').getByRole('button', { name: /^Turnos \(Atiendex\)/ })).toHaveCount(0);
     await page.request.patch(`${d.api}/superadmin/tenants/${d.wa.id}`, { headers: { Authorization: `Bearer ${tk}` }, data: { modulos: { agenda: false } } });
   });
 

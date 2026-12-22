@@ -1,22 +1,18 @@
 import { useState } from 'react';
 import { Users, ChevronDown, ChevronUp } from 'lucide-react';
+import { nombreRol, recibeLeads, type ConRol } from '../permisos';
 
 interface UserPresencePanelProps {
   onlineUsers: number[];
-  allUsers: { id: number; name: string; role: string; email?: string }[];
-  currentUserRole?: string;
+  /** Usuarios que el que mira puede ver (ya filtrados por su alcance). */
+  allUsers: (ConRol & { id: number; name: string; email?: string })[];
 }
 
-export function UserPresencePanel({ onlineUsers, allUsers, currentUserRole }: UserPresencePanelProps) {
+export function UserPresencePanel({ onlineUsers, allUsers }: UserPresencePanelProps) {
   const [isExpanded, setIsExpanded] = useState(false);
 
-  // Solo mostrar para roles superiores
-  if (!['owner', 'director', 'gerente'].includes(currentUserRole || '')) {
-    return null;
-  }
-
   const onlineUsersList = allUsers.filter(u => onlineUsers.includes(u.id));
-  const offlineUsersList = allUsers.filter(u => !onlineUsers.includes(u.id) && u.role === 'vendedor');
+  const offlineUsersList = allUsers.filter(u => !onlineUsers.includes(u.id) && recibeLeads(u));
 
   return (
     <div className="bg-gray-50 border border-borde rounded-lg p-3">
@@ -28,7 +24,7 @@ export function UserPresencePanel({ onlineUsers, allUsers, currentUserRole }: Us
           <Users size={16} />
           <span>Usuarios Online</span>
           <span className="bg-green-500 text-white text-xs px-2 py-0.5 rounded-full">
-            {onlineUsers.length}
+            {onlineUsersList.length}
           </span>
         </div>
         {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -47,7 +43,7 @@ export function UserPresencePanel({ onlineUsers, allUsers, currentUserRole }: Us
                   <div key={user.id} className="flex items-center gap-2 text-sm">
                     <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
                     <span className="text-gray-800">{user.name}</span>
-                    <span className="text-xs text-gray-500">({user.role})</span>
+                    <span className="text-xs text-gray-500">({nombreRol(user)})</span>
                   </div>
                 ))}
               </div>
@@ -57,7 +53,7 @@ export function UserPresencePanel({ onlineUsers, allUsers, currentUserRole }: Us
           {/* Offline vendedores */}
           {offlineUsersList.length > 0 && (
             <div className="mt-2 pt-2 border-t border-borde">
-              <p className="text-xs text-gray-500 mb-1">Vendedores desconectados</p>
+              <p className="text-xs text-gray-500 mb-1">Desconectados que reciben leads</p>
               <div className="space-y-1">
                 {offlineUsersList.slice(0, 5).map(user => (
                   <div key={user.id} className="flex items-center gap-2 text-sm">
