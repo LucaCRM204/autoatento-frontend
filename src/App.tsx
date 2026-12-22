@@ -25,8 +25,14 @@ function Principal() {
   return (<Suspense fallback={<div className="atx min-h-screen" />}><AtiendexApp /></Suspense>);
 }
 
+/** panel.<dominio> (ej. panel.crmalluma.com.ar) es el panel superadmin: la raíz lleva a /superadmin. */
+const ES_PANEL = window.location.hostname.startsWith("panel.");
+if (ES_PANEL && !window.location.pathname.startsWith("/superadmin")) {
+  window.history.replaceState(null, "", "/superadmin" + (window.location.pathname === "/" ? "" : window.location.pathname) + window.location.search);
+}
+
 export default function App() {
-  if (window.location.pathname.startsWith("/superadmin")) {
+  if (ES_PANEL || window.location.pathname.startsWith("/superadmin")) {
     return (
       <Suspense fallback={<div className="min-h-screen bg-slate-50" />}>
         <SuperAdminApp />
