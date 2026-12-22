@@ -14,11 +14,11 @@ const ZONAS = [
   'America/Montevideo', 'America/Santiago', 'America/Asuncion', 'America/Sao_Paulo', 'America/Mexico_City',
 ];
 
-/** Planes de la landing (precios editables en IA → Planes). Los viejos quedan para tenants existentes. */
+/** Tipo de cuenta (define los módulos por defecto; sin precios). Los viejos quedan para cuentas existentes. */
 export const PLANES_VENTA = [
-  ['bot', 'Bot · $120.000/mes'], ['crm', 'CRM · $160.000/mes'], ['pack', 'Pack (Bot + CRM) · $220.000/mes'],
-  ['atx_solo', 'Atiendex Solo (1 profesional)'], ['atx_equipo', 'Atiendex Equipo (hasta 5)'], ['atx_centro', 'Atiendex Centro (hasta 15)'],
-  ['esencial', 'Esencial (anterior)'], ['pro', 'Pro (anterior)'], ['arm', 'A medida'],
+  ['pack', 'CRM + bot de WhatsApp'], ['crm', 'Solo CRM'], ['bot', 'Solo bot'],
+  ['atx_solo', 'Atiendex (anterior)'], ['atx_equipo', 'Atiendex equipo (anterior)'], ['atx_centro', 'Atiendex centro (anterior)'],
+  ['esencial', 'Esencial (anterior)'], ['pro', 'Pro (anterior)'], ['arm', 'A medida (anterior)'],
 ] as const;
 
 /** Módulos de una cuenta Atiendex (agenda + bot recepcionista, sin embudo de ventas). */
@@ -35,8 +35,6 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
   const [producto, setProducto] = useState<'crm' | 'bot' | 'pack' | 'atiendex'>('pack');
   const [plan, setPlan] = useState('pack');
   const [rubroAgenda, setRubroAgenda] = useState('');
-  const [pruebaGratis, setPruebaGratis] = useState(true);
-  const [pruebaDias, setPruebaDias] = useState('');
   const atiendex = producto === 'atiendex';
   const [rubro, setRubro] = useState('');
   const [dominios, setDominios] = useState('');
@@ -65,13 +63,6 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
     if (sugeridos) setModulos((m) => ({ ...m, ...sugeridos }));
   };
 
-  /** El plan prende o apaga el bot (CRM solo no lleva bot de WhatsApp). */
-  const elegirPlan = (p: string) => {
-    setPlan(p);
-    if (p === 'crm') setModulos((m) => ({ ...m, whatsapp_bot: false }));
-    if (p === 'bot' || p === 'pack') setModulos((m) => ({ ...m, whatsapp_bot: true, chat_whatsapp: true }));
-  };
-
   /** Producto: Atiendex trae sus planes, sus módulos y el rojo de la marca. */
   const elegirProducto = (pr: typeof producto) => {
     setProducto(pr);
@@ -96,7 +87,6 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
     const body: Record<string, unknown> = {
       slug, nombre, plan, producto, rubro: atiendex ? (rubro || cfg?.rubro_default || 'servicios') : rubro,
       ...(atiendex ? { rubro_agenda: rubroAgenda } : {}),
-      prueba_gratis: pruebaGratis, ...(pruebaGratis && pruebaDias ? { prueba_dias: Number(pruebaDias) } : {}),
       dominios: lista(dominios),
       branding: { nombre, color_primario: color, ...(logo ? { logo_url: logo } : {}) },
       modulos,
@@ -121,9 +111,8 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
       const r = await sa.post('/tenants', body);
       const mig = r.data.migraciones?.omitidas ? 'migraciones pendientes' : `${r.data.migraciones?.aplicadas?.length || 0} migraciones aplicadas`;
       const inv = r.data.invitacion;
-      const pg = r.data.prueba_gratis ? ` · prueba gratis hasta ${r.data.prueba_gratis.hasta}` : '';
       const txtInv = !inv ? '' : inv.enviada ? ` · invitación enviada a ${ownerEmail}` : inv.link ? ' · el email no salió: copiá el link de invitación' : ' · la invitación NO se pudo mandar: reenviala desde Acciones';
-      toast(`Tenant "${r.data.slug}" creado · ${mig}${pg}${txtInv}`);
+      toast(`Tenant "${r.data.slug}" creado · ${mig}${txtInv}`);
       if (inv && !inv.enviada && inv.link) {
         mostrarLinkCopiable({ titulo: `Invitación para ${ownerEmail}`, mensaje: 'El email no salió (todavía no hay envío de emails configurado). Pasale este link al dueño para que elija su contraseña:', link: inv.link, ayuda: AYUDA_INVITACION });
       }
@@ -153,8 +142,8 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
       </div>
 
       <Card titulo="Producto">
-        <div className="grid gap-2 sm:grid-cols-4">
-          {(['pack', 'crm', 'bot', 'atiendex'] as const).map((k) => (
+        <div className="grid gap-2 sm:grid-cols-3">
+          {(['pack', 'crm', 'bot'] as Array<typeof producto>).map((k) => (
             <button key={k} type="button" onClick={() => elegirProducto(k)} aria-pressed={producto === k}
               className={`text-left rounded-lg border px-3 py-2 ${producto === k ? (k === 'atiendex' ? 'border-red-500 bg-red-50 ring-1 ring-red-500' : 'border-orange-500 bg-orange-50 ring-1 ring-orange-500') : 'border-slate-200 hover:bg-slate-50'}`}>
               <div className="text-sm font-semibold text-slate-900">{PRODUCTOS[k]}</div>
@@ -207,17 +196,6 @@ export default function AltaTenant({ onCreado }: { onCreado: (id: number) => voi
               </div>
             </Field>
           </div>
-          <Field label="Plan">
-            <Select value={plan} onChange={(e) => elegirPlan(e.target.value)}>
-              {PLANES_VENTA.filter(([k]) => k.startsWith('atx_') === atiendex).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </Select>
-          </Field>
-          <Field label="Prueba gratis" ayuda="El primer abono se genera cuando termina la prueba. Vacío = los días del plan (IA → Planes).">
-            <div className="flex items-center gap-3">
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={pruebaGratis} onChange={(e) => setPruebaGratis(e.target.checked)} /> Con prueba</label>
-              {pruebaGratis && <Input type="number" min="1" max="365" placeholder="días del plan" value={pruebaDias} onChange={(e) => setPruebaDias(e.target.value)} className="w-36" />}
-            </div>
-          </Field>
           <Field label="Zona horaria">
             <Select value={timezone} onChange={(e) => setTimezone(e.target.value)}>{ZONAS.map((z) => <option key={z}>{z}</option>)}</Select>
           </Field>

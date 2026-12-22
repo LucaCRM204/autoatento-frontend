@@ -39,10 +39,7 @@ api.interceptors.response.use(
     return response;
   },
   (error) => {
-    if (error.response?.status === 423) {
-      // Cuenta en solo lectura por un pago vencido: el banner de cobranza se actualiza
-      window.dispatchEvent(new Event('pymeatenta:solo-lectura'));
-    } else if (error.response?.status === 403 && error.response?.data?.codigo === 'debe_cambiar_clave') {
+    if (error.response?.status === 403 && error.response?.data?.codigo === 'debe_cambiar_clave') {
       // Tiene que elegir otra contraseña antes de seguir: el CRM muestra esa pantalla
       window.dispatchEvent(new Event('pymeatenta:cambiar-clave'));
     } else if (error.response?.status === 402) {

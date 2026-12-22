@@ -12,7 +12,7 @@ import { ir } from './nav';
 type Horario = { dias: number[]; desde: string; hasta: string };
 type Datos = {
   tenant: { id: number; slug: string; nombre: string };
-  bot_configurado: boolean; tiene_key: boolean; modulo: boolean; cobranzas_whatsapp: boolean;
+  bot_configurado: boolean; tiene_key: boolean; modulo: boolean;
   conexion: { estado: string | null; telefono: string | null; alcanzable: boolean | null; desde: string | null };
   config: { aviso_whatsapp: string | null; reanudar_horas: number; horario: Horario; horario_guardado: boolean; entrenamiento: Record<string, string>; origenes: Record<string, string[]> };
   secciones: Record<string, string>;
@@ -28,7 +28,7 @@ type Mensaje = { id: number; direction: 'in' | 'out'; sent_by: string | null; me
 const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 const ORIGENES: Record<string, string> = { google_ads: 'Google Ads', pagina: 'La página (sitio público)' };
 const MOTIVO: Record<string, string> = { vendedor: 'respondiste vos', derivado: 'pidió una persona', spam: 'spam / fuera de tema', baja: 'pidió no recibir más mensajes' };
-const QUIEN: Record<string, string> = { bot: 'Bot', vendedor: 'Vos', agente: 'Vos', cobranza: 'Aviso de cobro', sistema: 'Sistema' };
+const QUIEN: Record<string, string> = { bot: 'Bot', vendedor: 'Vos', agente: 'Vos', cobranza: 'Aviso', sistema: 'Sistema' };
 const telLegible = (t: string) => (t.startsWith('549') && t.length === 13 ? `${t.slice(3, 5)} ${t.slice(5, 9)}-${t.slice(9)}` : `+${t}`);
 
 export default function BotCasa() {
@@ -65,7 +65,7 @@ export default function BotCasa() {
     <div className="space-y-4">
       <div>
         <h1 className="text-xl font-semibold text-slate-900">Bot de WhatsApp de Sando Call</h1>
-        <p className="text-sm text-slate-500">Un solo número para la página, Google Ads, los avisos de cobro y el soporte. Si escribe un cliente (su WhatsApp está en la ficha de facturación) lo atiende como cliente; si no, como prospecto.</p>
+        <p className="text-sm text-slate-500">Un solo número para la página, Google Ads y el soporte. Si escribe un cliente registrado lo atiende como cliente; si no, como prospecto.</p>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -81,7 +81,6 @@ export default function BotCasa() {
             {!d.bot_configurado && <Aviso tipo="error">Falta configurar el servicio del bot en el backend (PYMEATENTA_BOT_URL y PYMEATENTA_BOT_SECRET).</Aviso>}
             {!d.modulo && <Aviso tipo="error">El tenant {d.tenant.slug} no tiene el módulo "Bot de WhatsApp" activo.</Aviso>}
             {!d.tiene_key && <Aviso tipo="error">Falta la key del bot: conectalo una vez desde la pestaña WhatsApp del tenant.</Aviso>}
-            <p className="text-slate-600">Avisos de cobro por este número: <b>{d.cobranzas_whatsapp ? 'activados' : 'apagados (COBRANZAS_WHATSAPP)'}</b></p>
             <Button variante="secundario" type="button" onClick={() => ir(`/t/${d.tenant.id}/whatsapp`)}>{conectado ? 'Ver la conexión' : 'Conectar (QR)'}</Button>
           </div>
         </Card>

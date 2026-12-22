@@ -8,12 +8,10 @@ import { BarChart3, Bot, CalendarDays, CreditCard, LogOut, Menu, MessageCircle, 
 import { api, AVISO_LOGIN } from '../api';
 import { getTenantSlug } from '../tenant/store';
 import { useTenant } from '../tenant/useTenant';
-import { prefijoTenant, rutaInterna } from '../tenant/rutas';
+import { prefijoTenant } from '../tenant/rutas';
 import { PoweredBy } from '../tenant/branding';
 import { avisar, estadoHttp, mensajeDeError } from '../ui/avisos';
 import CambiarClave from '../components/CambiarClave';
-import BannerCobranza from '../components/BannerCobranza';
-import MiCuentaFacturacion from '../components/MiCuentaFacturacion';
 import { agenda, type Resumen } from './api';
 import { Boton, Cargando, LogoAtiendex, Tarjeta } from './ui';
 import Agenda from './Agenda';
@@ -134,13 +132,12 @@ export default function AtiendexApp() {
 function Escritorio({ usuario, onSalir, tenantNombre, tenantSlug }: { usuario: Usuario; onSalir: () => void; tenantNombre: string; tenantSlug: string }) {
   const [res, setRes] = useState<Resumen | null>(null);
   const [error, setError] = useState('');
-  const [seccion, setSeccion] = useState<Seccion>(() => (/^\/facturacion/.test(rutaInterna()) ? 'cuenta' : 'agenda'));
+  const [seccion, setSeccion] = useState<Seccion>('agenda');
   const [menu, setMenu] = useState(false);
   const [enAlta, setEnAlta] = useState<boolean | null>(null);
   const [telCharla, setTelCharla] = useState<string | null>(null);
   const [configInicial, setConfigInicial] = useState<'servicios' | 'cobros' | 'equipo'>('servicios');
   const gestor = GESTORES.includes(usuario.role);
-  const dueno = ['owner', 'dueño', 'director'].includes(usuario.role);
 
   const cargar = useCallback(async () => {
     try {
@@ -219,7 +216,6 @@ function Escritorio({ usuario, onSalir, tenantNombre, tenantSlug }: { usuario: U
         {lateral}
       </aside>
       <main className="min-w-0 flex-1 p-3 sm:p-5 lg:p-6">
-        <BannerCobranza onPagar={dueno ? () => ir('cuenta') : undefined} exportar={gestor ? { url: '/agenda/exportar', archivo: 'mi-agenda.xlsx' } : null} />
         {error && !res && (
           <Tarjeta><p className="mb-3">{error}</p><Boton onClick={cargar}>Reintentar</Boton></Tarjeta>
         )}
@@ -238,7 +234,6 @@ function Escritorio({ usuario, onSalir, tenantNombre, tenantSlug }: { usuario: U
             {seccion === 'equipo' && <Usuarios yo={usuario} />}
             {seccion === 'cuenta' && (
               <div className="space-y-4">
-                {dueno ? <div className="atx-hoja p-4"><MiCuentaFacturacion /></div> : <Tarjeta><p className="text-sm text-atx-suave">La facturación la ve el dueño de la cuenta.</p></Tarjeta>}
                 <Tarjeta titulo="Mi contraseña"><div className="atx-hoja p-4"><CambiarClave onListo={(tk) => { localStorage.setItem('token', tk); api.defaults.headers.common.Authorization = `Bearer ${tk}`; avisar('Contraseña cambiada', 'ok'); }} /></div></Tarjeta>
               </div>
             )}

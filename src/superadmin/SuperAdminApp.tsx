@@ -13,7 +13,6 @@ import ListaAuditoria from './ListaAuditoria';
 import AltaTenant from './AltaTenant';
 import TenantDetalle from './TenantDetalle';
 import IA from './IA';
-import Cobranzas from './Cobranzas';
 import Avisos from './Avisos';
 import Errores from './Errores';
 import Sistema from './Sistema';
@@ -24,7 +23,7 @@ import MiCuenta from './MiCuenta';
 import { useAvisosNuevos } from './avisosNuevos';
 
 // ---------- mini router (pushState) ----------
-type Ruta = { vista: 'tenants' } | { vista: 'nuevo' } | { vista: 'tenant'; id: number; tab?: string } | { vista: 'uso' } | { vista: 'auditoria' } | { vista: 'ia' } | { vista: 'cobranzas' } | { vista: 'avisos' } | { vista: 'errores' } | { vista: 'sistema' } | { vista: 'bot' } | { vista: 'llamador' } | { vista: 'cuenta' };
+type Ruta = { vista: 'tenants' } | { vista: 'nuevo' } | { vista: 'tenant'; id: number; tab?: string } | { vista: 'uso' } | { vista: 'auditoria' } | { vista: 'ia' } | { vista: 'avisos' } | { vista: 'errores' } | { vista: 'sistema' } | { vista: 'bot' } | { vista: 'llamador' } | { vista: 'cuenta' };
 
 function leerRuta(): Ruta {
   const p = window.location.pathname.replace(/^\/superadmin\/?/, '').split('/').filter(Boolean);
@@ -33,7 +32,6 @@ function leerRuta(): Ruta {
   if (p[0] === 'uso') return { vista: 'uso' };
   if (p[0] === 'auditoria') return { vista: 'auditoria' };
   if (p[0] === 'ia') return { vista: 'ia' };
-  if (p[0] === 'cobranzas') return { vista: 'cobranzas' };
   if (p[0] === 'avisos') return { vista: 'avisos' };
   if (p[0] === 'errores') return { vista: 'errores' };
   if (p[0] === 'sistema') return { vista: 'sistema' };
@@ -80,12 +78,11 @@ function Panel({ ruta, yo, salir }: { ruta: Ruta; yo: { email: string } | null; 
   const nuevos = useAvisosNuevos();
   const nav = [
     { path: '', label: 'Tenants', activo: ruta.vista === 'tenants' || ruta.vista === 'tenant' || ruta.vista === 'nuevo' },
-    { path: '/cobranzas', label: 'Cobranzas', activo: ruta.vista === 'cobranzas' },
     { path: '/bot', label: 'Bot de WhatsApp', activo: ruta.vista === 'bot' },
     { path: '/ia', label: 'IA', activo: ruta.vista === 'ia' },
     { path: '/llamador', label: 'Llamadas con IA', activo: ruta.vista === 'llamador' },
     { path: '/avisos', label: 'Avisos', activo: ruta.vista === 'avisos', badge: nuevos },
-    { path: '/uso', label: 'Uso y facturación', activo: ruta.vista === 'uso' },
+    { path: '/uso', label: 'Uso', activo: ruta.vista === 'uso' },
     { path: '/errores', label: 'Errores', activo: ruta.vista === 'errores' },
     { path: '/sistema', label: 'Estado del sistema', activo: ruta.vista === 'sistema' },
     { path: '/auditoria', label: 'Auditoría', activo: ruta.vista === 'auditoria' },
@@ -125,7 +122,6 @@ function Panel({ ruta, yo, salir }: { ruta: Ruta; yo: { email: string } | null; 
         {ruta.vista === 'uso' && <Uso />}
         {ruta.vista === 'auditoria' && <Auditoria />}
         {ruta.vista === 'ia' && <IA />}
-        {ruta.vista === 'cobranzas' && <Cobranzas />}
         {ruta.vista === 'avisos' && <Avisos />}
         {ruta.vista === 'errores' && <Errores />}
         {ruta.vista === 'sistema' && <Sistema />}
@@ -296,7 +292,7 @@ function ProductoBadge({ producto }: { producto: string }) {
   return <span className={`inline-block shrink-0 rounded border px-1.5 py-px text-[11px] font-medium ${c}`}>{PRODUCTOS[producto] || producto}</span>;
 }
 
-// ---------- uso / facturación ----------
+// ---------- uso ----------
 function mesActual() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -331,7 +327,7 @@ function Uso() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">Uso y facturación</h1>
+        <h1 className="text-2xl font-bold text-slate-900">Uso</h1>
         <p className="text-sm text-slate-500">Usuarios activos = iniciaron sesión o usaron el CRM en el mes (hora local de cada cliente).</p>
       </div>
       <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
@@ -344,7 +340,7 @@ function Uso() {
           <table className="w-full text-sm min-w-[520px]">
             <thead>
               <tr className="text-left text-slate-500 border-b">
-                <th className="py-2 px-4 sm:px-2">Tenant</th><th className="px-2">Plan</th><th className="px-2">Estado</th>
+                <th className="py-2 px-4 sm:px-2">CRM</th><th className="px-2">Estado</th>
                 <th className="px-2 text-right">Usuarios</th><th className="px-2 text-right">Leads</th><th className="px-2">Actualizado</th>
               </tr>
             </thead>
@@ -352,7 +348,6 @@ function Uso() {
               {(filas || []).map((f) => (
                 <tr key={f.id} className="border-b last:border-0 hover:bg-slate-50 cursor-pointer" onClick={() => ir(`/t/${f.id}/uso`)}>
                   <td className="py-2 px-4 sm:px-2 font-medium text-slate-900">{f.nombre}<div className="text-xs text-slate-500">{f.slug}</div></td>
-                  <td className="px-2">{f.plan}</td>
                   <td className="px-2"><EstadoBadge estado={f.estado} /></td>
                   <td className="px-2 text-right font-semibold">{f.usuarios_activos ?? '—'}</td>
                   <td className="px-2 text-right">{f.leads_ingresados ?? '—'}</td>

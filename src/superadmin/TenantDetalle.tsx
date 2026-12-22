@@ -9,7 +9,6 @@ import TenantIA from './TenantIA';
 import { TenantLlamador } from './Llamador';
 import ConectarMeta from './ConectarMeta';
 import ConectarWhatsApp from './ConectarWhatsApp';
-import TenantFacturacion from './TenantFacturacion';
 import TenantUsuarios from './TenantUsuarios';
 import { PLANES_VENTA } from './AltaTenant';
 import { API_BASE } from '../tenant/store';
@@ -17,7 +16,7 @@ import { mostrarLinkCopiable, AYUDA_INVITACION } from '../components/mostrarLink
 
 const TABS = [
   ['resumen', 'Resumen'], ['usuarios', 'Usuarios'], ['general', 'General'], ['branding', 'Branding'], ['modulos', 'Módulos'], ['ia', 'IA'], ['llamador', 'Llamadas con IA'],
-  ['config', 'Configuración'], ['whatsapp', 'WhatsApp'], ['facturacion', 'Facturación'], ['meta', 'Meta'], ['secretos', 'Secretos'], ['base', 'Base y migraciones'], ['uso', 'Uso'], ['auditoria', 'Auditoría'],
+  ['config', 'Configuración'], ['whatsapp', 'WhatsApp'], ['meta', 'Meta'], ['secretos', 'Secretos'], ['base', 'Base y migraciones'], ['uso', 'Uso'], ['auditoria', 'Auditoría'],
 ] as const;
 
 export default function TenantDetalle({ id, tab = 'resumen' }: { id: number; tab?: string }) {
@@ -78,7 +77,6 @@ export default function TenantDetalle({ id, tab = 'resumen' }: { id: number; tab
       {activo === 'llamador' && <TenantLlamador t={t} />}
       {activo === 'config' && <Config t={t} guardar={guardar} />}
       {activo === 'whatsapp' && <ConectarWhatsApp t={t} onCambio={setT} />}
-      {activo === 'facturacion' && <TenantFacturacion t={t} />}
       {activo === 'meta' && <ConectarMeta t={t} onCambio={setT} />}
       {activo === 'secretos' && <Secretos t={t} guardar={guardar} />}
       {activo === 'base' && <Base t={t} guardar={guardar} />}
@@ -247,7 +245,7 @@ function General({ t, guardar }: Props) {
         <Field label="Producto" ayuda={cambiaProducto ? 'Al guardar se ajustan los módulos al producto nuevo (Atiendex: agenda y recepcionista, sin embudo de ventas).' : 'Define qué ve el cliente al entrar.'}>
           <Select value={producto} onChange={(e) => elegirProducto(e.target.value)}>{Object.entries(PRODUCTOS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
         </Field>
-        <Field label="Plan"><Select value={plan} onChange={(e) => setPlan(e.target.value)}>{PLANES_VENTA.filter(([k]) => k.startsWith('atx_') === (producto === 'atiendex') || k === plan).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
+        <Field label="Tipo de cuenta" ayuda="Define los módulos por defecto."><Select value={plan} onChange={(e) => setPlan(e.target.value)}>{PLANES_VENTA.filter(([k]) => k.startsWith('atx_') === (producto === 'atiendex') || k === plan).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
         <Field label="Rubro" ayuda="Cambiarlo cambia la plantilla base; lo que el cliente personalizó en Configuración se mantiene.">
           <Select value={rubro} onChange={(e) => setRubro(e.target.value)}>
             {(cfg?.rubros || [{ key: rubro, nombre: rubro }]).map((r) => <option key={r.key} value={r.key}>{r.nombre}</option>)}

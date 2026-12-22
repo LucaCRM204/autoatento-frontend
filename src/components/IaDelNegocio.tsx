@@ -9,13 +9,12 @@ import { api } from '../api';
 export interface EstadoIa {
   activa: boolean; mes: string; cupo: number; cupo_plan: number; extra: number; usadas: number; restantes: number;
   porcentaje: number; permitido: boolean; motivo: string | null; motivo_texto: string | null;
-  paquetes: { respuestas: number; precio: number }[]; moneda: string;
+  paquetes: { respuestas: number }[];
   pedido_pendiente: { id: number; respuestas: number | null; mensaje: string; creado: string } | null;
 }
 
 const input = 'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none';
 const fmt = (n: number) => n.toLocaleString('es-AR');
-const plata = (n: number, moneda: string) => `${moneda === 'ARS' ? '$' : `${moneda} `}${fmt(n)}`;
 const errorDe = (e: unknown, def: string) => (e as { response?: { data?: { error?: string } } })?.response?.data?.error || def;
 
 
@@ -106,7 +105,7 @@ function PedirMas({ ia, onCancelar, onListo }: { ia: EstadoIa; onCancelar: () =>
             {ia.paquetes.map((p) => (
               <label key={p.respuestas} className={`px-3 py-2 rounded-lg border text-sm cursor-pointer ${respuestas === p.respuestas ? 'border-blue-600 bg-blue-50 text-blue-800' : 'border-gray-300 text-gray-700'}`}>
                 <input type="radio" name="paquete" className="sr-only" checked={respuestas === p.respuestas} onChange={() => setRespuestas(p.respuestas)} />
-                {fmt(p.respuestas)} respuestas{p.precio > 0 ? ` · ${plata(p.precio, ia.moneda)}` : ''}
+                {fmt(p.respuestas)} respuestas
               </label>
             ))}
           </div>

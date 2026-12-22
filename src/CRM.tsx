@@ -30,7 +30,6 @@ import {
   Bot,
   SlidersHorizontal,
   UserX,
-  CreditCard,
   CalendarCheck,
   PhoneOutgoing,
 } from "lucide-react";
@@ -39,8 +38,6 @@ import { hayVueltaOAuth } from "./atiendex/oauth";
 const TurnosCRM = lazy(() => import("./atiendex/TurnosCRM"));
 // Sando Call · Llamadas con IA (llamadas con IA para recuperar leads fríos): solo si la cuenta tiene el módulo
 const LlamadorCRM = lazy(() => import("./llamador/LlamadorCRM"));
-import MiCuentaFacturacion from "./components/MiCuentaFacturacion";
-import BannerCobranza from "./components/BannerCobranza";
 import { api, AVISO_LOGIN } from "./api";
 import { getTenantSlug } from "./tenant/store";
 
@@ -255,7 +252,7 @@ type Alert = {
 };
 /** Alerta tal como la devuelve GET /api/alertas. */
 type AlertaApi = { id: number; user_id: number; type: string; message: string; timestamp: string; is_read: number | boolean; lead_nombre?: string | null; lead_id?: number | null };
-type Seccion = "dashboard" | "leads" | "calendar" | "ranking" | "users" | "alerts" | "team" | "tareas" | "analytics" | "metas" | "asignar_tareas" | "whatsapp" | "whatsapp_admin" | "whatsapp_conexion" | "agente" | "configuracion" | "facturacion" | "turnos" | "llamador";
+type Seccion = "dashboard" | "leads" | "calendar" | "ranking" | "users" | "alerts" | "team" | "tareas" | "analytics" | "metas" | "asignar_tareas" | "whatsapp" | "whatsapp_admin" | "whatsapp_conexion" | "agente" | "configuracion" | "turnos" | "llamador";
 /** Cambio del historial de un lead (GET /leads/:id/historial). */
 type HistorialEntrada = { action: string; field_name?: string | null; old_value?: string | null; new_value?: string | null; created_at: string; user_name?: string | null };
 type NotaApi = { id: number; lead_id?: number; leadId?: number; texto: string; usuario?: string; user_id?: number; userId?: number; timestamp: string };
@@ -329,7 +326,7 @@ export default function CRM() {
   const [menuAbierto, setMenuAbierto] = useState(false);
   const [activeSection, setActiveSection] = useState<
   Seccion
->(() => (/^\/facturacion/.test(rutaInterna()) ? "facturacion" : hayVueltaOAuth() ? "turnos" : "dashboard"));
+>(() => (hayVueltaOAuth() ? "turnos" : "dashboard"));
   // Si la sesión se cerró sola (venció, usuario dado de baja), el login muestra el motivo
   const [loginError, setLoginError] = useState(() => {
     const m = sessionStorage.getItem(AVISO_LOGIN);
@@ -2718,9 +2715,6 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
     ...(isOwner() || currentUser?.role === "director"
       ? [{ key: "configuracion", label: "Configuración", Icon: SlidersHorizontal }]
       : []),
-    ...(isOwner() || currentUser?.role === "director"
-      ? [{ key: "facturacion", label: "Mi cuenta", Icon: CreditCard }]
-      : []),
   ];
   })().map(({ key, label, Icon, badge }) => (
             <button
@@ -2810,7 +2804,6 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             <button onClick={() => { setErrorCarga(""); if (currentUser) cargarDatos(currentUser); }} className="rounded-md bg-red-600 px-3 py-1.5 font-medium text-white hover:bg-red-700">Reintentar</button>
           </div>
         )}
-        <BannerCobranza onPagar={isOwner() || currentUser?.role === "director" ? () => irASeccion("facturacion") : undefined} />
         {fichaId ? (
           <FichaLead
             key={fichaId}
@@ -5866,7 +5859,6 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
   />
 )}
     {/* Configuración del CRM (rubro, etapas, campos, marca...) */}
-{activeSection === "facturacion" && (isOwner() || currentUser?.role === "director") && <MiCuentaFacturacion />}
 {activeSection === "llamador" && modulo("llamador") && (isOwner() || ["director", "gerente"].includes(rolActual)) && (
   <Suspense fallback={<div className="p-6 text-sm text-gray-500">Cargando…</div>}><LlamadorCRM /></Suspense>
 )}
