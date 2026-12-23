@@ -259,7 +259,7 @@ function ListaTenants() {
       {!tenants && !error && <p className="text-slate-500 text-sm">Cargando…</p>}
       {tenants && !filtrados.length && <p className="text-slate-500 text-sm">No hay tenants que coincidan.</p>}
 
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {filtrados.map((t) => (
           <button key={t.id} onClick={() => ir(`/t/${t.id}`)}
             className="text-left bg-white rounded-xl border border-slate-200 p-4 hover:border-slate-400 hover:shadow-sm transition">
@@ -268,7 +268,7 @@ function ListaTenants() {
                 <span className="h-9 w-9 rounded-lg shrink-0" style={{ background: t.branding?.color_primario || '#2563eb' }} />
                 <div className="min-w-0">
                   <div className="font-semibold text-slate-900 truncate">{t.branding?.nombre || t.nombre}</div>
-                  <div className="text-xs text-slate-500 truncate flex items-center gap-1.5"><ProductoBadge producto={t.producto || 'crm'} /> {t.slug} · plan {t.plan}</div>
+                  <div className="text-xs text-slate-500 truncate flex items-center gap-1.5"><ProductoBadge producto={t.producto || 'crm'} /> {t.slug}</div>
                 </div>
               </div>
               <EstadoBadge estado={t.estado} />

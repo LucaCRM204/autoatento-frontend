@@ -54,7 +54,7 @@ export default function TenantDetalle({ id, tab = 'resumen' }: { id: number; tab
             <h1 className="text-xl sm:text-2xl font-bold text-slate-900 truncate">{t.branding?.nombre || t.nombre}</h1>
             <EstadoBadge estado={t.estado} />
           </div>
-          <p className="text-sm text-slate-500 truncate">{t.slug} · {t.rubro || 'concesionaria'} · plan {t.plan} · alta {fecha(t.created_at)}</p>
+          <p className="text-sm text-slate-500 truncate">{t.slug} · {t.rubro || 'concesionaria'} · alta {fecha(t.created_at)}</p>
         </div>
       </div>
 

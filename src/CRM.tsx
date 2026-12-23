@@ -142,6 +142,8 @@ function getDescendantUserIds(
 
 
 const PARA_ATENDER = '__atender';
+/** Filtro: en etapa Nuevo y sin nota, llamada ni WhatsApp de una persona. */
+const SIN_ATENDER = '__sin_atender';
 
 const MOTIVO_ATENDER: Record<string, string> = {
   cupo: 'Se agotaron las respuestas de IA del mes',
@@ -211,6 +213,7 @@ type LeadRow = {
     completado: boolean;
   }>;
   notasInternas?: NotaInterna[]; // se cargan del backend al abrir el modal
+  sinAtender?: boolean; // viene en GET /leads
   notasCount?: number; // cantidad guardada en la base (viene en GET /leads)
   notasSinLeer?: number; // notas de otros que este usuario todavía no abrió
 };
@@ -243,6 +246,7 @@ function leadDesdeApi(L: Lead | LeadSocket): LeadRow {
     created_by: l.created_by || undefined,
     created_at: l.created_at || undefined,
     last_status_change: l.last_status_change || undefined,
+    ...(l.sin_atender !== undefined ? { sinAtender: Number(l.sin_atender) === 1 } : {}),
     ...(l.notas_count !== undefined ? { notasCount: Number(l.notas_count) || 0 } : {}),
     ...(l.notas_sin_leer !== undefined ? { notasSinLeer: Number(l.notas_sin_leer) || 0 } : {}),
     // Si el evento no trae recordatorios, no se pisan los que ya están cargados
@@ -821,8 +825,9 @@ const plantillasWhatsApp: Record<string, { nombre: string; emoji: string; planti
     try {
       const n = await exportarLeadsExcel({
         q: searchText.trim() || undefined,
-        estado: selectedEstadoFilter && selectedEstadoFilter !== PARA_ATENDER ? selectedEstadoFilter : undefined,
+        estado: selectedEstadoFilter && ![PARA_ATENDER, SIN_ATENDER].includes(selectedEstadoFilter) ? selectedEstadoFilter : undefined,
         ...(selectedEstadoFilter === PARA_ATENDER ? { para_atender: 1 } : {}),
+        ...(selectedEstadoFilter === SIN_ATENDER ? { sin_atender: 1 } : {}),
         fuente: selectedFuenteFilter || undefined,
         canal: selectedCanalFilter || undefined,
         vendedor: selectedVendedorFilter === 0 ? "sin" : selectedVendedorFilter ?? undefined,
@@ -1033,6 +1038,8 @@ const getFilteredAndSearchedLeads = () => {
     }
     if (selectedEstadoFilter === PARA_ATENDER) {
       filteredLeads = filteredLeads.filter((l) => !!l.atender);
+    } else if (selectedEstadoFilter === SIN_ATENDER) {
+      filteredLeads = filteredLeads.filter((l) => l.estado === 'nuevo' && !!l.sinAtender);
     } else if (selectedEstadoFilter) {
       filteredLeads = filteredLeads.filter((l) => l.estado === selectedEstadoFilter);
     }
@@ -3802,10 +3809,16 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
               <label className="block text-xs font-medium text-gray-700 mb-1">Estado</label>
               <select
                 value={selectedEstadoFilter}
-                onChange={(e) => setSelectedEstadoFilter(e.target.value)}
+                aria-label="Filtrar por estado"
+                onChange={(e) => {
+                  setSelectedEstadoFilter(e.target.value);
+                  // Las notas, llamadas y mensajes hechos desde la ficha cambian esta lista: se trae de nuevo
+                  if (e.target.value === SIN_ATENDER) listLeads().then((ll) => setLeads(ll.map(leadDesdeApi))).catch((err) => avisar(mensajeDeError(err, "No se pudo actualizar la lista de leads."), "error"));
+                }}
                 className="w-full px-2 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm"
               >
                 <option value="">Todos</option>
+                <option value={SIN_ATENDER}>Sin atender (nadie los contactó)</option>
                 <option value={PARA_ATENDER}>Para atender (derivados por el bot)</option>
                 {Object.entries(estados).map(([key, estado]) => (
                   <option key={key} value={key}>{estado.label}</option>

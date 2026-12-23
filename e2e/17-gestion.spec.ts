@@ -4,6 +4,7 @@
  *  - el dueño asigna una meta del mes a la vendedora y aparece en Gestión de Metas
  *  - presupuesto personalizado: se completa y se descarga el PDF
  *  - reportes: performance por fuente (Dashboard), leads por equipo y proveedor (Análisis Diario), ranking por vendedor
+ *  - leads sin atender: el nuevo aparece en el filtro y sale al dejarle una nota
  * Al final se borran la tarea y la meta de prueba.
  */
 import { test, expect, loginRol, irA, datos } from './ayudas';
@@ -69,6 +70,30 @@ test.describe.serial('gestión del equipo', () => {
     expect(d.suggestedFilename()).toMatch(/\.pdf$/i);
     await expect(page.getByText('PDF descargado')).toBeVisible();
     await page.getByRole('button', { name: 'Cancelar' }).click();
+  });
+
+  test('leads sin atender: aparece el nuevo y al dejarle una nota sale de la lista', async ({ page }) => {
+    await loginRol(page, 'owner');
+    const tel = `11${Date.now().toString().slice(-8)}`;
+    const token = await page.evaluate(() => localStorage.getItem('token'));
+    const d = datos();
+    const h = { Authorization: `Bearer ${token}` };
+    const alta = await page.request.post(`${d.api}/t/${d.slug}/leads`, { headers: h, data: { nombre: 'Sin Atender', telefono: tel, modelo: 'Cronos', assigned_to: d.ids.v1 } });
+    expect(alta.ok()).toBeTruthy();
+    const { lead } = await alta.json();
+    await page.reload();
+    await irA(page, 'Leads');
+    await page.getByPlaceholder(/Buscar por cliente/).fill(tel);
+    await page.getByRole('button', { name: /^Filtros/ }).click();
+    const filtro = page.getByLabel('Filtrar por estado');
+    const fila = page.getByRole('row').filter({ hasText: tel });
+    await filtro.selectOption({ label: 'Sin atender (nadie los contactó)' });
+    await expect(fila).toHaveCount(1);
+    expect((await page.request.post(`${d.api}/t/${d.slug}/notas/leads/${lead.id}/notas`, { headers: h, data: { texto: 'Ya lo llamé' } })).ok()).toBeTruthy();
+    await filtro.selectOption('');
+    await filtro.selectOption({ label: 'Sin atender (nadie los contactó)' });
+    await expect(fila).toHaveCount(0);
+    expect((await page.request.delete(`${d.api}/t/${d.slug}/leads/${lead.id}`, { headers: h })).ok()).toBeTruthy();
   });
 
   test('reportes por fuente, por equipo y por vendedor', async ({ page }) => {

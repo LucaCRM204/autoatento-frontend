@@ -33,10 +33,12 @@ test.describe('pantallas en el celular (390 px)', () => {
     await page.getByLabel('Email').fill(datos().superadmin.email);
     await page.getByLabel('Contraseña').fill(datos().superadmin.password);
     await page.getByRole('button', { name: 'Entrar' }).click();
+    await expect(page.getByRole('button', { name: 'Salir' })).toBeVisible(); // adentro del panel: si no, se medía el login
     const problemas: Record<string, string[]> = {};
     for (const ruta of ['', '/ia', '/avisos', '/uso', '/errores', '/auditoria', '/nuevo']) {
       await page.goto(`${URL_CRM()}/superadmin${ruta}`);
       await page.waitForLoadState('networkidle');
+      if (!ruta) await expect(page.getByRole('button', { name: new RegExp(datos().slug) }).first()).toBeVisible(); // con la lista cargada
       const d = await desbordes(page);
       if (d.length) problemas[ruta || '/'] = d;
     }

@@ -58,7 +58,7 @@ export default async function globalSetup() {
       const linea = salida.join('').split('\n').find((l) => l.startsWith('E2E_LISTO '));
       if (linea) { clearTimeout(t); resolve(JSON.parse(linea.slice('E2E_LISTO '.length))); }
     });
-    back.stderr!.on('data', (d: Buffer) => salida.push(d.toString()));
+    back.stderr!.on('data', (d: Buffer) => { salida.push(d.toString()); if (process.env.E2E_LOG_SERVER === '1') process.stderr.write(d); });
     back.once('exit', (code) => { clearTimeout(t); reject(new Error(`El entorno E2E terminó (código ${code}):\n${salida.join('')}`)); });
   });
 

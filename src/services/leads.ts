@@ -28,6 +28,8 @@ export type Lead = {
   created_at?: string | null;
   last_status_change?: string | null;
   notas_count?: number | string;
+  /** 1 = en etapa Nuevo y sin contacto de una persona */
+  sin_atender?: number;
   notas_sin_leer?: number | string;
   recordatorios?: Array<{ id: number; fecha: string; hora: string; descripcion: string; completado: boolean }>;
 };
