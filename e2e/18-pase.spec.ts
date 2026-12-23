@@ -24,6 +24,11 @@ for (const [donde, uso] of [['computadora', {}], ['celular', { viewport: { width
       await equipo.selectOption({ label: (await equipo.locator('option', { hasText: 'SUP VIEJO' }).textContent())! });
       await page.getByLabel('CRM de destino').selectOption(slug);
       await page.getByLabel('Nombre de Vera Viejo en el CRM nuevo').fill(titulo);
+      // Por defecto pasan bloqueados; en computadora se prueba sin bloqueo
+      const bloqueados = donde === 'celular';
+      const casilla = page.getByLabel(/Los usuarios pasan bloqueados/);
+      await expect(casilla).toBeChecked();
+      if (!bloqueados) await casilla.uncheck();
       expect(await desbordes(page)).toEqual([]);
       await page.getByRole('button', { name: 'Guardar y ver la vista previa' }).click();
 
@@ -50,8 +55,11 @@ for (const [donde, uso] of [['computadora', {}], ['celular', { viewport: { width
       await otra.getByLabel('Email o usuario').fill('VERA VIEJO');
       await otra.getByLabel('Contraseña').fill(datos().password);
       await otra.getByRole('button', { name: 'Iniciar Sesión' }).click();
-      await expect(otra.getByRole('button', { name: 'Cerrar Sesión' })).toBeAttached();
-      await expect(otra.getByText(titulo).first()).toBeAttached();
+      if (bloqueados) await expect(otra.getByText(/Tu usuario está bloqueado/)).toBeVisible();
+      else {
+        await expect(otra.getByRole('button', { name: 'Cerrar Sesión' })).toBeAttached();
+        await expect(otra.getByText(titulo).first()).toBeAttached();
+      }
       await otra.close();
 
       await fila.getByRole('button', { name: 'Deshacer' }).click();

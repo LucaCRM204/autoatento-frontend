@@ -11,16 +11,16 @@ import { fecha, toast } from './formato';
 interface Persona { id: number; name: string; login: string; rol: string; rol_id: number; jefe_id: number | null; leads: number; vendidos: number }
 interface Equipo { cabeza_id: number; tipo: string; nombre: string; rol: string; gerente: string; supervisor: string; jefe_id: number | null; jefe: string | null; usuarios: Persona[]; leads: number; marcas: Record<string, number>; inactivos: { id: number; name: string; leads: number }[] }
 interface Origen { clave: string; nombre: string; conectado: boolean }
-interface Destino { slug: string; nombre: string; marcas: string[]; usuarios: { id: number; name: string; email: string; rol: string }[]; error: string | null }
+interface Destino { slug: string; nombre: string; marcas: string[]; usuarios: { id: number; name: string; email: string; rol: string }[]; roles?: { id: number; nombre: string }[]; error: string | null }
 interface Depende { tipo: 'dueno' | 'destino' | 'origen'; id?: number; origen?: string; nombre?: string }
-interface Opciones { desde: string; estados: string[] | null; dudosas: boolean; inactivos: 'no' | 'supervisor'; repetidos: 'pasar' | 'saltear' }
+interface Opciones { desde: string; estados: string[] | null; dudosas: boolean; inactivos: 'no' | 'supervisor' | 'repartir'; repetidos: 'pasar' | 'saltear'; bloqueados: boolean; roles: Record<string, number> }
 interface Kn { k: string; n: number }
 interface Vista {
   usuarios: { id: number; nombre: string; nombre_viejo: string | null; login: string; rol: string; jefe: string | null; leads: number; en_destino: 'nuevo' | 'se_unifica' | 'ya_paso'; unifica_con: string | null }[];
   depende_de: { nombre: string; pendiente: boolean };
   leads: { total: number; nuevos: number; ya_pasados: number; por_estado: Kn[]; por_marca: Kn[]; marca_deducida: number };
   no_pasan: { marca: Rechazo; dudosos: Rechazo };
-  sin_vendedor_activo: { n: number; pasan: boolean; detalle: { vendedor: string; n: number }[] };
+  sin_vendedor_activo: { n: number; pasan: boolean; como?: Opciones['inactivos']; sin_equipo?: number; reparto?: { vendedor: string; n: number }[]; detalle: { vendedor: string; n: number }[] };
   telefonos_repetidos: { n: number; pasan: boolean };
   problemas: string[]; avisos: string[];
 }
@@ -34,7 +34,7 @@ interface Pase {
   id: number; origen: string; cabeza_id: number; nombre: string; destino_slug: string; depende_de: Depende; usuarios: number[]; nombres: Record<string, string>;
   opciones: Opciones; nota: string | null; estado: 'borrador' | 'corriendo' | 'pasado' | 'error' | 'deshecho'; progreso: string | null; vista: Vista | null; vista_at: string | null; resultado: Resultado | null; pasado_at: string | null;
 }
-interface Base { origenes: Origen[]; destinos: Destino[]; desde: string; cerrados: string[] }
+interface Base { origenes: Origen[]; destinos: Destino[]; desde: string; cerrados: string[]; en_trabajo: string[] }
 type Accion = { tipo: 'pasar' | 'deshacer' | 'sacar'; pase: Pase } | { tipo: 'forzar'; pase: Pase; cambios: number } | { tipo: 'crm'; slug: string };
 
 const num = (n: number) => n.toLocaleString('es-AR');
@@ -197,7 +197,7 @@ export default function PaseEquipos() {
         titulo={!accion ? '' : accion.tipo === 'crm' ? `Pasar todo a ${nombreCrm(accion.slug)}` : accion.tipo === 'pasar' ? `Pasar ${accion.pase.nombre} a ${nombreCrm(accion.pase.destino_slug)}` : accion.tipo === 'sacar' ? `Sacar ${accion.pase.nombre} de la lista` : `Deshacer el pase de ${accion.pase.nombre}`}
         confirmarTexto={!accion ? '' : accion.tipo === 'sacar' ? 'Sacar' : accion.tipo === 'deshacer' ? 'Deshacer' : accion.tipo === 'forzar' ? 'Deshacer igual' : 'Pasar'}
         escribir={!accion || accion.tipo === 'sacar' ? undefined : accion.tipo === 'crm' ? accion.slug : accion.pase.destino_slug}
-        texto={!accion ? '' : accion.tipo === 'crm' || accion.tipo === 'pasar' ? 'Los usuarios van a poder entrar al CRM nuevo con su clave de hoy. Si ya pasaron, se trae lo nuevo sin duplicar. El CRM viejo no cambia, y después se puede deshacer.'
+        texto={!accion ? '' : accion.tipo === 'crm' || accion.tipo === 'pasar' ? 'Los usuarios pasan con su clave de hoy; los marcados como bloqueados no entran hasta que los desbloquees. Si ya pasaron, se trae lo nuevo sin duplicar. El CRM viejo no cambia, y después se puede deshacer.'
           : accion.tipo === 'sacar' ? 'Sale de esta lista. No se borra nada de ningún CRM.'
             : accion.tipo === 'forzar' ? `${s(accion.cambios, 'lead de este pase ya se trabajó', 'leads de este pase ya se trabajaron')} en el CRM nuevo. Si deshacés, ese trabajo se pierde.`
               : 'Se borran del CRM nuevo los usuarios, leads y conversaciones que trajo este pase. En el CRM viejo sigue todo.'} />
@@ -300,7 +300,7 @@ function VistaPrevia({ v }: { v: Vista }) {
       )}
       {!!v.no_pasan.marca.n && <Bloque titulo={`No pasan ${num(v.no_pasan.marca.n)}: el CRM nuevo no trabaja esa marca`}><Lista filas={no(v.no_pasan.marca)} /></Bloque>}
       {!!v.no_pasan.dudosos.n && <Bloque titulo={`No pasan ${num(v.no_pasan.dudosos.n)}: no se sabe la marca`}><Lista filas={no(v.no_pasan.dudosos)} /></Bloque>}
-      {!!v.sin_vendedor_activo.n && <Bloque titulo={`${s(v.sin_vendedor_activo.n, 'lead', 'leads')} sin vendedor activo: ${v.sin_vendedor_activo.pasan ? 'pasan al supervisor' : 'no pasan'}`}><Lista filas={v.sin_vendedor_activo.detalle.map((d) => `${d.vendedor}: ${num(d.n)}`)} /></Bloque>}
+      {!!v.sin_vendedor_activo.n && <Bloque titulo={`${s(v.sin_vendedor_activo.n, 'lead', 'leads')} sin vendedor activo: ${!v.sin_vendedor_activo.pasan ? 'no pasan' : v.sin_vendedor_activo.como === 'repartir' ? 'se reparten en el equipo como rellamado' : 'pasan al supervisor'}`}><Lista filas={v.sin_vendedor_activo.detalle.map((d) => `De ${d.vendedor}: ${num(d.n)}`).concat((v.sin_vendedor_activo.reparto || []).map((d) => `Para ${d.vendedor}: ${num(d.n)}`), v.sin_vendedor_activo.sin_equipo ? [`${num(v.sin_vendedor_activo.sin_equipo)} no pasan: no queda ningún vendedor activo en su equipo`] : [])} /></Bloque>}
       {!!v.telefonos_repetidos.n && <p className="text-sm text-slate-700">{s(v.telefonos_repetidos.n, 'teléfono ya está', 'teléfonos ya están')} en el CRM nuevo: {v.telefonos_repetidos.pasan ? 'pasan igual' : 'no pasan'}.</p>}
     </div>
   );
@@ -332,6 +332,8 @@ function Editor({ base, pases, pase, onCerrar, onGuardado }: { base: Base; pases
   const [estados, setEstados] = useState<string[] | null>(pase?.opciones.estados || null);
   const [dudosas, setDudosas] = useState(!!pase?.opciones.dudosas);
   const [inactivos, setInactivos] = useState(pase?.opciones.inactivos || 'no');
+  const [bloqueados, setBloqueados] = useState(pase?.opciones.bloqueados ?? true);
+  const [roles, setRoles] = useState<Record<string, number>>(pase?.opciones.roles || {});
   const [repetidos, setRepetidos] = useState(pase?.opciones.repetidos || 'pasar');
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
@@ -348,7 +350,7 @@ function Editor({ base, pases, pase, onCerrar, onGuardado }: { base: Base; pases
   const elegir = (id: string) => {
     setEquipo(id);
     const x = datos?.equipos.find((y) => String(y.cabeza_id) === id);
-    setUsuarios(x?.usuarios.map((u) => u.id) || []); setNombres({});
+    setUsuarios(x?.usuarios.map((u) => u.id) || []); setNombres({}); setRoles({});
   };
   const d = base.destinos.find((x) => x.slug === destino);
   // De quién puede depender: alguien que ya está en el CRM nuevo, o alguien que pasa a ese CRM
@@ -363,14 +365,14 @@ function Editor({ base, pases, pase, onCerrar, onGuardado }: { base: Base; pases
     return out;
   }, [pases, destino, d, pase, dep]);
 
-  const activos = estados ?? datos?.estados.map((x) => x.estado).filter((x) => !base.cerrados.includes(x)) ?? [];
+  const activos = estados ?? base.en_trabajo;
   const guardar = async () => {
     setGuardando(true); setError('');
     const [tipo, a, b] = dep.split(':');
     const cuerpo = {
       origen, cabeza_id: Number(equipo), nombre: e?.nombre || pase?.nombre, destino_slug: destino, usuarios, nombres,
       depende_de: tipo === 'dueno' ? { tipo } : { tipo, id: Number(b || a), ...(b ? { origen: a } : {}), nombre: candidatos.find((c) => c.k === dep)?.texto.replace(/ \([^)]*\)$/, '') },
-      opciones: { desde, estados, dudosas, inactivos, repetidos }, nota: pase?.nota || null,
+      opciones: { desde, estados, dudosas, inactivos, repetidos, bloqueados, roles }, nota: pase?.nota || null,
     };
     try {
       const r = pase ? await sa.patch(`/pase/${pase.id}`, cuerpo) : await sa.post('/pase', cuerpo);
@@ -407,6 +409,8 @@ function Editor({ base, pases, pase, onCerrar, onGuardado }: { base: Base; pases
                       <input type="checkbox" className="w-5 h-5 shrink-0" checked={si} onChange={() => setUsuarios(si ? usuarios.filter((x) => x !== u.id) : [...usuarios, u.id])} />
                       <span className="min-w-0 break-words"><span className="font-medium text-slate-900">{u.name}</span> <span className="text-slate-600">{u.rol} · {num(u.leads)} en trabajo · {num(u.vendidos)} vendidos</span></span>
                     </label>
+                    {si && d?.roles && <Select className="sm:!w-44" aria-label={`Rol de ${u.name} en el CRM nuevo`} value={roles[u.id] || ''} onChange={(x) => { const r = { ...roles }; if (x.target.value) r[u.id] = Number(x.target.value); else delete r[u.id]; setRoles(r); }}>
+                      <option value="">Mismo rol</option>{d.roles.map((r) => <option key={r.id} value={r.id}>{r.nombre}</option>)}</Select>}
                     {si && <Input className="sm:!w-60" aria-label={`Nombre de ${u.name} en el CRM nuevo`} placeholder="Otro nombre en el CRM nuevo" value={nombres[u.id] || ''} onChange={(x) => setNombres({ ...nombres, [u.id]: x.target.value })} />}
                   </li>
                 );
@@ -425,16 +429,20 @@ function Editor({ base, pases, pase, onCerrar, onGuardado }: { base: Base; pases
                   className={`px-3 py-2 rounded-full text-sm border ${si ? 'bg-acento text-white border-acento' : 'bg-white text-slate-700 border-slate-300'}`}>{lindo(estado)} ({num(n)})</button>;
               })}
             </div>
-            <p className="text-xs text-slate-500 mt-2">Por defecto no entran perdidos, números inválidos ni vendidos. La cantidad es de todo el CRM viejo.</p>
+            <p className="text-xs text-slate-500 mt-2">Por defecto pasan solo nuevo, contactado, interesado y negociación. La cantidad es de todo el CRM viejo.</p>
           </fieldset>
         )}
 
         <div className="grid sm:grid-cols-3 gap-4">
-          <Field label="Leads de vendedores inactivos"><Select value={inactivos} onChange={(x) => setInactivos(x.target.value as Opciones['inactivos'])}><option value="no">No pasan</option><option value="supervisor">Pasan al supervisor</option></Select></Field>
+          <Field label="Leads de vendedores inactivos"><Select value={inactivos} onChange={(x) => setInactivos(x.target.value as Opciones['inactivos'])}><option value="no">No pasan</option><option value="repartir">Se reparten en el equipo (rellamado)</option><option value="supervisor">Pasan al supervisor</option></Select></Field>
           <Field label="Teléfonos que ya están en el nuevo"><Select value={repetidos} onChange={(x) => setRepetidos(x.target.value as Opciones['repetidos'])}><option value="pasar">Pasan igual</option><option value="saltear">No pasan</option></Select></Field>
           <Field label="Leads sin marca clara"><Select value={dudosas ? 'si' : 'no'} onChange={(x) => setDudosas(x.target.value === 'si')}><option value="no">No pasan</option><option value="si">Pasan sin marca</option></Select></Field>
         </div>
 
+        <label className="flex items-center gap-3 text-sm text-slate-700">
+          <input type="checkbox" className="w-5 h-5 shrink-0" checked={bloqueados} onChange={(x) => setBloqueados(x.target.checked)} />
+          Los usuarios pasan bloqueados: no pueden entrar hasta que los desbloquees
+        </label>
         <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
           <Button variante="secundario" onClick={onCerrar}>Cancelar</Button>
           <Button disabled={guardando || !origen || !equipo || !destino || !usuarios.length} onClick={guardar}>{guardando ? 'Guardando…' : 'Guardar y ver la vista previa'}</Button>
