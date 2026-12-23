@@ -35,7 +35,7 @@ test.describe('ingreso', () => {
     await page.goto(URL_CRM());
     await page.getByRole('button', { name: '¿Olvidaste tu contraseña?' }).click();
     await expect(page.getByRole('heading', { name: 'Recuperar contraseña' })).toBeVisible();
-    await page.getByPlaceholder('tu@email.com').fill(email);
+    await page.getByLabel('Email o usuario').fill(email);
     await page.getByRole('button', { name: 'Enviar link' }).click();
     await expect(page.getByText(/revisá spam/i)).toBeVisible();
 

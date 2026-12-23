@@ -2368,7 +2368,8 @@ const handleReasignacionMasiva = async () => {
       return;
     }
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    // Quien vino de un CRM viejo puede entrar con un nombre: si no se cambia, vale
+    if (email.toLowerCase() !== (editingUser?.email || '').trim().toLowerCase() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       avisar("El email no es válido", "error");
       return;
     }
@@ -2562,12 +2563,15 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
 
           <div className="space-y-6">
             <div>
-              <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-2">Email</label>
+              <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-2">Email o usuario</label>
               <input
-                type="email"
+                type="text"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
                 id="email"
                 className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                placeholder="tu@email.com"
+                placeholder="tu@email.com o tu usuario"
               />
             </div>
             <div>
@@ -7617,10 +7621,12 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                 </div>
                 <div>
                   <label htmlFor="u-email" className="block text-sm font-medium text-gray-700 mb-1">
-                    Email *
+                    Email o usuario *
                   </label>
                   <input
-                    type="email"
+                    type="text"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     id="u-email"
                     defaultValue={editingUser?.email || ""}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"

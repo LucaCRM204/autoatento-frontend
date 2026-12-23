@@ -44,6 +44,16 @@ for (const [donde, uso] of [['computadora', {}], ['celular', { viewport: { width
       await expect(fila).toContainText('Todo coincide con el CRM viejo', { timeout: 20000 });
       expect(await desbordes(page)).toEqual([]);
 
+      // Quien pasó entra al CRM nuevo con su usuario (un nombre, no un email) y su clave de siempre, y ve su lead
+      const otra = await page.context().newPage();
+      await otra.goto(`${URL_CRM()}/t/${slug}`);
+      await otra.getByLabel('Email o usuario').fill('VERA VIEJO');
+      await otra.getByLabel('Contraseña').fill(datos().password);
+      await otra.getByRole('button', { name: 'Iniciar Sesión' }).click();
+      await expect(otra.getByRole('button', { name: 'Cerrar Sesión' })).toBeAttached();
+      await expect(otra.getByText(titulo).first()).toBeAttached();
+      await otra.close();
+
       await fila.getByRole('button', { name: 'Deshacer' }).click();
       await dialogo.getByRole('textbox').fill(slug);
       await dialogo.getByRole('button', { name: 'Deshacer' }).click();

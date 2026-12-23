@@ -129,7 +129,7 @@ export function Olvide({ onVolver }: { onVolver?: () => void }) {
       ) : (
         <>
           <p className="text-sm text-gray-600">Te mandamos un link para elegir una contraseña nueva por WhatsApp (al celular cargado en tu usuario) y por email.</p>
-          <input type="email" required className={input} placeholder="tu@email.com" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
+          <input type="text" autoCapitalize="none" spellCheck={false} required aria-label="Email o usuario" className={input} placeholder="tu@email.com o tu usuario" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
           {error && <p className="text-sm text-red-600">{error}</p>}
           <button type="submit" disabled={enviando} className={boton}>{enviando ? 'Enviando…' : 'Enviar link'}</button>
         </>
