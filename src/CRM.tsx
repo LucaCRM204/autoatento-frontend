@@ -18,6 +18,7 @@ import {
   Bell,
   UserCheck,
   Download,
+  Upload,
   Search,
   Filter,
   User,
@@ -94,6 +95,7 @@ import { generarPresupuestoPDF } from "./services/presupuestos";
 import WhatsAppPanel from './components/WhatsAppPanel';
 import LeadDistribution from './components/DistribucionLeads';
 import RepartoVendedores from './components/RepartoVendedores';
+import ImportarLeads from './components/ImportarLeads';
 import AgentInbox from './components/AgentInbox';
 import MisTareas from './components/MisTareas';
 import { mostrarLinkCopiable, AYUDA_INVITACION } from './components/mostrarLink';
@@ -479,6 +481,7 @@ const [leadParaWhatsApp, setLeadParaWhatsApp] = useState<LeadRow | null>(null);
 const [leadParaMiniChat, setLeadParaMiniChat] = useState<LeadRow | null>(null);
 // NUEVOS ESTADOS PARA REASIGNACIÓN MASIVA
 const [showReasignacionMasivaModal, setShowReasignacionMasivaModal] = useState(false);
+const [showImportar, setShowImportar] = useState(false);
 const [modoSeleccionMasiva, setModoSeleccionMasiva] = useState(false);
 const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<string>("");
 
@@ -2126,7 +2129,27 @@ const getDashboardStats = (teamFilter?: string) => {
         sin_asignar: !autoAssign && !vendedor_id,
       };
 
-      const created = await apiCreateLead(leadData);
+      let created;
+      try {
+        created = await apiCreateLead(leadData);
+      } catch (e) {
+        const d = (e as { response?: { status?: number; data?: { duplicado?: boolean; existentes?: { id: number; visible: boolean; nombre: string | null; estado: string; asignado: string | null }[] } } }).response;
+        if (d?.status !== 409 || !d.data?.duplicado) throw e;
+        const ex = d.data.existentes || [];
+        const lista = ex.slice(0, 3).map((x) => `#${x.id}${x.nombre ? ` ${x.nombre}` : ''} · ${estados[x.estado]?.label || x.estado}${x.asignado ? ` · ${x.asignado}` : ' · sin asignar'}`).join('\n');
+        const visible = ex.find((x) => x.visible);
+        const ok = await confirmar({
+          titulo: 'Ese teléfono ya está cargado',
+          texto: `${ex.length === 1 ? 'Ya hay un lead' : `Ya hay ${ex.length} leads`} con ese teléfono:\n${lista}\n\n¿Lo cargás igual como lead nuevo?`,
+          confirmarTexto: 'Cargar igual',
+          cancelarTexto: visible ? 'Ver el que ya está' : 'Cancelar',
+        });
+        if (!ok) {
+          if (visible) { setShowNewLeadModal(false); abrirFicha(visible.id); }
+          return;
+        }
+        created = await apiCreateLead({ ...leadData, forzar_duplicado: true });
+      }
       const mapped = mapLeadFromApi(created);
       recentlyCreatedIds.current.add(mapped.id);
       
@@ -3565,6 +3588,24 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             <Download size={20} />
             <span>{exportando ? "Preparando…" : "Exportar Excel"}</span>
           </button>
+        )}
+        {canCreateLeads() && (
+          <button
+            onClick={() => setShowImportar(true)}
+            className="flex items-center space-x-2 px-4 py-2 border border-blue-600 text-blue-700 rounded-lg hover:bg-blue-50"
+            title="Cargar leads desde un Excel o CSV"
+          >
+            <Upload size={20} />
+            <span>Importar</span>
+          </button>
+        )}
+        {showImportar && (
+          <ImportarLeads
+            soloYo={soloPropios(currentUser)}
+            vendedores={users.filter((u) => u.active !== false && recibeLeads(u))}
+            onCerrar={() => setShowImportar(false)}
+            onImportado={async () => { setShowImportar(false); setLeads((await listLeads()).map(leadDesdeApi)); }}
+          />
         )}
         {canCreateLeads() && (
           <button

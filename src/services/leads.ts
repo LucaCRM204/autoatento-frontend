@@ -36,6 +36,8 @@ export type Lead = {
 export type LeadCambios = Partial<Omit<Lead, 'id'>> & {
   /** Alta sin vendedor (solo jefes): el lead queda en "sin asignar". */
   sin_asignar?: boolean;
+  /** Cargarlo aunque ya haya un lead con ese teléfono (después de avisar). */
+  forzar_duplicado?: boolean;
 };
 
 export const listLeads = async (): Promise<Lead[]> => {
