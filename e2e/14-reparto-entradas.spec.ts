@@ -44,7 +44,7 @@ test.describe.serial('reparto por vendedor y entradas de leads', () => {
     await dlg.getByLabel(/Identificador/).fill('sheets-e2e');
     await dlg.getByLabel('Fuente de los leads').fill('Emanuel');
     await dlg.getByLabel('Un vendedor').check();
-    await dlg.getByRole('combobox', { name: /^Vendedor/ }).selectOption(String(d.ids.v2));
+    await dlg.getByRole('combobox', { name: /^Vendedor/ }).selectOption(String(d.ids.v1));
     await dlg.getByRole('button', { name: 'Guardar' }).click();
     const cl = page.getByRole('dialog', { name: 'Clave de la entrada' });
     await expect(cl).toBeVisible();
@@ -62,7 +62,7 @@ test.describe.serial('reparto por vendedor y entradas de leads', () => {
     const r = await page.request.post(url, { headers: { 'x-api-key': clave }, data: { nombre: '[Prueba] Entrada E2E', telefono: '5491100000998', modelo: 'Cronos', localidad: 'Pergamino' } });
     expect(r.ok()).toBeTruthy();
     const body = await r.json();
-    expect(body.assignedTo).toBe(d.ids.v2);
+    expect(body.assignedTo).toBe(d.ids.v1);
     leadPrueba = body.leadId;
 
     await page.getByRole('button', { name: 'Envíos' }).first().click();

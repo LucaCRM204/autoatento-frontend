@@ -4240,6 +4240,18 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                           💰
                         </button>
 )}
+                        {modulo("presupuestos") && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              abrirPresupuestoPersonalizado(lead);
+                            }}
+                            className="px-2 py-1 text-xs rounded bg-purple-100 text-purple-700 hover:bg-purple-200"
+                            data-tip="Generar presupuesto personalizado" aria-label="Generar presupuesto personalizado"
+                          >
+                            <FileText size={12} />
+                          </button>
+                        )}
 
                         {/* Observaciones */}
                         <button
@@ -5892,6 +5904,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
         {/* Selector de equipo para owner/director */}
         {veTodoYo && (
           <select
+            aria-label="Equipo"
             value={selectedTeam}
             onChange={(e) => setSelectedTeam(e.target.value)}
             className="px-4 py-2 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-purple-500"
@@ -7778,7 +7791,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
               Tel: {showPhone(leadParaPresupuesto.telefono)}
             </p>
           </div>
-          <button
+          <button aria-label="Cerrar"
             onClick={() => {
               setShowPresupuestoPersonalizadoModal(false);
               setLeadParaPresupuesto(null);
@@ -7852,7 +7865,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             </div>
 
             <div>
-              <label className="block text-sm font-bold text-gray-700 mb-1">
+              <label htmlFor="plan-pensado" className="block text-sm font-bold text-gray-700 mb-1">
                 Nombre del Vehículo:
               </label>
               <input
@@ -7865,7 +7878,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             </div>
 
             <div>
-              <label className="block text-sm font-bold text-gray-700 mb-1">
+              <label htmlFor="valor-plan" className="block text-sm font-bold text-gray-700 mb-1">
                 Valor Móvil:
               </label>
               <input
@@ -7877,7 +7890,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             </div>
 
             <div>
-              <label className="block text-sm font-bold text-gray-700 mb-1">
+              <label htmlFor="anticipo" className="block text-sm font-bold text-gray-700 mb-1">
                 Anticipo / Alicuota Extraordinaria:
               </label>
               <input
@@ -7889,7 +7902,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             </div>
 
             <div>
-              <label className="block text-sm font-bold text-gray-700 mb-1">
+              <label htmlFor="cuota-1-valor" className="block text-sm font-bold text-gray-700 mb-1">
                 Suscripción y Cuota 1:
               </label>
               <input
@@ -7903,7 +7916,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             {/* Cuotas dinámicas con formato correcto */}
             
 <div>
-  <label className="block text-sm font-bold text-gray-700 mb-1">
+  <label htmlFor="cuota-2-12" className="block text-sm font-bold text-gray-700 mb-1">
     Cuota 2 a la 12:
   </label>
   <input
@@ -7915,7 +7928,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
 </div>
 
 <div>
-  <label className="block text-sm font-bold text-gray-700 mb-1">
+  <label htmlFor="cuota-13-84" className="block text-sm font-bold text-gray-700 mb-1">
     Cuota 13 a la 84:
   </label>
   <input
@@ -7927,7 +7940,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
 </div>
 
             <div>
-              <label className="block text-sm font-bold text-gray-700 mb-1">
+              <label htmlFor="adjudicacion" className="block text-sm font-bold text-gray-700 mb-1">
                 Adjudicación Asegurada:
               </label>
               <input
@@ -7995,7 +8008,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             </div>
 
             <div>
-              <label className="block text-sm font-bold text-gray-700 mb-1">
+              <label htmlFor="modelo-usado" className="block text-sm font-bold text-gray-700 mb-1">
                 Marca y Modelo:
               </label>
               <input
@@ -8008,7 +8021,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             </div>
 
             <div>
-              <label className="block text-sm font-bold text-gray-700 mb-1">
+              <label htmlFor="anio-usado" className="block text-sm font-bold text-gray-700 mb-1">
                 Año:
               </label>
               <input
@@ -8020,7 +8033,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             </div>
 
             <div>
-              <label className="block text-sm font-bold text-gray-700 mb-1">
+              <label htmlFor="kilometros" className="block text-sm font-bold text-gray-700 mb-1">
                 Kilómetros:
               </label>
               <input
@@ -8032,7 +8045,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             </div>
 
             <div>
-              <label className="block text-sm font-bold text-gray-700 mb-1">
+              <label htmlFor="valor-estimado" className="block text-sm font-bold text-gray-700 mb-1">
                 Valor Estimado:
               </label>
               <input
@@ -8047,7 +8060,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
 
         {/* Observaciones */}
         <div className="mt-6">
-          <label className="block text-sm font-bold text-gray-700 mb-2">
+          <label htmlFor="observaciones" className="block text-sm font-bold text-gray-700 mb-2">
             Observaciones / Notas adicionales:
           </label>
           <textarea
@@ -8878,6 +8891,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
           {editingMeta && editingMeta.id ? '✏️ Editar Meta' : '🎯 Asignar Nueva Meta'}
         </h3>
         <button
+          aria-label="Cerrar"
           onClick={() => {
             setShowMetasModal(false);
             setEditingMeta(null);
@@ -8889,7 +8903,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
 
       <div className="space-y-4">
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">
+          <label htmlFor="meta-vendedor" className="block text-sm font-medium text-gray-700 mb-2">
             Vendedor *
           </label>
           <select
@@ -8910,7 +8924,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">
+          <label htmlFor="meta-mes" className="block text-sm font-medium text-gray-700 mb-2">
             Mes *
           </label>
           <input
@@ -8923,7 +8937,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">
+          <label htmlFor="meta-ventas" className="block text-sm font-medium text-gray-700 mb-2">
             Meta de Ventas *
           </label>
           <input
@@ -8940,7 +8954,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">
+          <label htmlFor="meta-leads" className="block text-sm font-medium text-gray-700 mb-2">
             Meta de Leads Gestionados *
           </label>
           <input
@@ -9040,6 +9054,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
           </p>
         </div>
         <button
+          aria-label="Cerrar"
           onClick={() => {
             setShowAsignarTareaModal(false);
             setLeadParaAsignarTarea(null);
@@ -9091,6 +9106,11 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
                 return (
                   <div
                     key={vendedor.id}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={vendedorSeleccionadoTarea === vendedor.id}
+                    aria-label={`Asignar a ${vendedor.name}`}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setVendedorSeleccionadoTarea(vendedor.id); } }}
                     onClick={() => setVendedorSeleccionadoTarea(vendedor.id)}
                     className={`p-3 border-2 rounded-lg cursor-pointer transition-all ${
                       vendedorSeleccionadoTarea === vendedor.id
@@ -9134,7 +9154,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="tarea-tipo" className="block text-sm font-medium text-gray-700 mb-2">
               Tipo de Tarea *
             </label>
             <select
@@ -9154,7 +9174,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="tarea-prioridad" className="block text-sm font-medium text-gray-700 mb-2">
               Prioridad *
             </label>
             <select
@@ -9171,7 +9191,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="tarea-fecha" className="block text-sm font-medium text-gray-700 mb-2">
               Fecha Límite *
             </label>
             <input
@@ -9184,7 +9204,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="tarea-hora" className="block text-sm font-medium text-gray-700 mb-2">
               Hora Límite
             </label>
             <input
@@ -9197,7 +9217,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">
+          <label htmlFor="tarea-descripcion" className="block text-sm font-medium text-gray-700 mb-2">
             Instrucciones para el Vendedor *
           </label>
           <textarea
@@ -9307,6 +9327,7 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
           Seleccionar Lead para Asignar Tarea
         </h3>
         <button
+          aria-label="Cerrar"
           onClick={() => {
             setShowSeleccionarLeadModal(false);
           }}
@@ -9355,6 +9376,17 @@ mensaje += `   Total: $${(plan.valorCuota * plan.cuotas).toLocaleString('es-AR')
               return (
                 <div
                   key={lead.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Elegir ${lead.nombre}`}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' && e.key !== ' ') return;
+                    e.preventDefault();
+                    setLeadParaAsignarTarea(lead);
+                    setVendedorSeleccionadoTarea(lead.vendedor);
+                    setShowSeleccionarLeadModal(false);
+                    setShowAsignarTareaModal(true);
+                  }}
                   onClick={() => {
                     setLeadParaAsignarTarea(lead);
                     setVendedorSeleccionadoTarea(lead.vendedor);

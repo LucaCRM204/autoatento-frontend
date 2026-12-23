@@ -24,7 +24,7 @@ test.describe.serial('importar leads y duplicados', () => {
     await dlg.getByRole('button', { name: 'Revisar' }).click();
     await expect(dlg.getByText('se van a cargar')).toBeVisible();
     await dlg.getByRole('combobox', { name: /^¿A quién se asignan\?/ }).selectOption('vendedor');
-    await dlg.getByRole('combobox', { name: /^Vendedor/ }).selectOption(String(d.ids.v2));
+    await dlg.getByRole('combobox', { name: /^Vendedor/ }).selectOption(String(d.ids.v1));
     await dlg.getByRole('button', { name: 'Importar 2 leads' }).click();
     await expect(page.getByText('Listo: se importaron 2 leads')).toBeVisible();
     await expect(page.getByRole('row').filter({ hasText: '[Prueba] Importado Uno' })).toBeVisible();
