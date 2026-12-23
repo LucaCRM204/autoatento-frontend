@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft, MessageCircle, Clock, StickyNote, ClipboardList, Megaphone, CalendarClock,
-  UserCheck, ArrowRightLeft, PencilLine, Sparkles, RefreshCw, Check,
+  UserCheck, ArrowRightLeft, PencilLine, Sparkles, RefreshCw, Check, Phone,
 } from 'lucide-react';
 import { api } from '../api';
 import { avisar, mensajeDeError, estadoHttp } from '../ui/avisos';
@@ -25,7 +25,7 @@ import { diaLocal } from '../utils/fechas';
 
 type Usuario = { id: number; name: string; role: string; active?: boolean | number };
 
-type Evento = { tipo: 'creacion' | 'etapa' | 'reasignacion' | 'cambio' | 'nota' | 'recordatorio' | 'mensaje'; cuando: string | null; quien: string | null; texto: string };
+type Evento = { tipo: 'creacion' | 'etapa' | 'reasignacion' | 'cambio' | 'nota' | 'recordatorio' | 'mensaje' | 'llamada'; cuando: string | null; quien: string | null; texto: string };
 type Nota = { id: number; texto: string; usuario: string; user_id: number; timestamp: string };
 type Recordatorio = { id: number; fecha: string; hora: string; descripcion: string; completado: boolean; creado_por: string | null };
 type LeadFicha = {
@@ -34,10 +34,15 @@ type LeadFicha = {
   campos?: Record<string, unknown> | null; vendedor: number | null; vendedor_nombre: string | null; vendedor_activo: boolean | null;
   created_at: string; creado_por_nombre: string | null; atender_humano?: number | boolean; atender_motivo?: string | null;
 };
-type Ficha = { lead: LeadFicha; origen: Origen; ultima_actividad: string | null; eventos: Evento[]; notas: Nota[]; recordatorios: Recordatorio[]; mensajes: MensajeWA[] };
+type Llamada = { id: number; duracion_segundos: number; resultado: string; notas: string | null; created_at: string; usuario: string | null };
+type Ficha = {
+  lead: LeadFicha; origen: Origen; ultima_actividad: string | null; eventos: Evento[]; notas: Nota[]; recordatorios: Recordatorio[]; mensajes: MensajeWA[];
+  llamadas?: Llamada[]; resultados_llamada?: Record<string, string>;
+};
 
 type Props = {
   leadId: number;
+  puedeRegistrarLlamada?: boolean;
   vendedoresReasignables: Usuario[];
   puedeReasignar: (vendedorActual: number | null) => boolean;
   chatHabilitado: boolean;
@@ -63,6 +68,7 @@ const ICONO_EVENTO: Record<Evento['tipo'], { Icon: typeof Clock; cls: string }> 
   nota: { Icon: StickyNote, cls: 'bg-yellow-100 text-yellow-800' },
   recordatorio: { Icon: CalendarClock, cls: 'bg-teal-100 text-teal-800' },
   mensaje: { Icon: MessageCircle, cls: 'bg-green-100 text-green-800' },
+  llamada: { Icon: Phone, cls: 'bg-sky-100 text-sky-800' },
 };
 
 function fechaHora(s?: string | null) {
@@ -85,7 +91,7 @@ function haceCuanto(s?: string | null) {
   return dias === 1 ? 'ayer' : `hace ${dias} días`;
 }
 
-export default function FichaLead({ leadId, vendedoresReasignables, puedeReasignar, chatHabilitado, onVolver, onCargarVenta }: Props) {
+export default function FichaLead({ leadId, puedeRegistrarLlamada = false, vendedoresReasignables, puedeReasignar, chatHabilitado, onVolver, onCargarVenta }: Props) {
   const [ficha, setFicha] = useState<Ficha | null>(null);
   const [error, setError] = useState<{ msg: string; codigo?: number } | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -94,6 +100,7 @@ export default function FichaLead({ leadId, vendedoresReasignables, puedeReasign
   const [nota, setNota] = useState('');
   const [rec, setRec] = useState({ fecha: diaLocal(), hora: '10:00', descripcion: '' });
   const [verTodo, setVerTodo] = useState(false);
+  const [llamada, setLlamada] = useState({ resultado: '', minutos: '', notas: '' });
 
   const cargar = useCallback(async (silencioso = false) => {
     if (!silencioso) setCargando(true);
@@ -141,6 +148,22 @@ export default function FichaLead({ leadId, vendedoresReasignables, puedeReasign
       await cargar(true);
     } catch (e) {
       avisar(mensajeDeError(e, 'No se pudo guardar la nota. Probá de nuevo.'), 'error');
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  const registrarLlamada = async () => {
+    if (!lead || !llamada.resultado) return;
+    setGuardando(true);
+    try {
+      const min = Number(String(llamada.minutos).replace(',', '.')) || 0;
+      await api.post(`/leads/${lead.id}/llamadas`, { resultado: llamada.resultado, duracion_segundos: Math.round(min * 60), notas: llamada.notas.trim() });
+      setLlamada({ resultado: '', minutos: '', notas: '' });
+      avisar('Llamada registrada', 'ok');
+      await cargar(true);
+    } catch (e) {
+      avisar(mensajeDeError(e, 'No se pudo registrar la llamada. Probá de nuevo.'), 'error');
     } finally {
       setGuardando(false);
     }
@@ -400,6 +423,46 @@ export default function FichaLead({ leadId, vendedoresReasignables, puedeReasign
                     <p className={`break-words text-sm ${r.completado ? 'text-gray-500 line-through' : 'text-gray-900'}`}>{r.descripcion}</p>
                     <p className="text-xs text-gray-600">{r.fecha.split('-').reverse().join('/')} {r.hora}{r.creado_por ? ` · ${r.creado_por}` : ''}</p>
                   </div>
+                </li>
+              ))}
+            </ul>
+
+            <h4 className="mb-2 mt-5 flex items-center gap-1.5 text-sm font-semibold text-gray-700"><Phone size={15} /> Llamadas</h4>
+            {puedeRegistrarLlamada && (
+              <div className="space-y-2 rounded-lg border border-gray-100 p-2.5">
+                <div role="radiogroup" aria-label="Cómo salió la llamada" className="flex flex-wrap gap-1.5">
+                  {Object.entries(ficha.resultados_llamada || {}).map(([k, label]) => (
+                    <button key={k} type="button" role="radio" aria-checked={llamada.resultado === k}
+                      onClick={() => setLlamada({ ...llamada, resultado: k })}
+                      className={`rounded-full border px-2.5 py-1 text-xs ${llamada.resultado === k ? 'border-primario bg-primario text-white' : 'border-gray-300 text-gray-700 hover:bg-gray-50'}`}>{label}</button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-[6rem_1fr] gap-2">
+                  <label className="text-xs text-gray-600">Minutos
+                    <input type="number" min={0} step={0.5} inputMode="decimal" value={llamada.minutos} onChange={(e) => setLlamada({ ...llamada, minutos: e.target.value })}
+                      className="mt-0.5 w-full rounded-lg border border-gray-300 px-2 py-1.5 text-sm" />
+                  </label>
+                  <label className="text-xs text-gray-600">Qué se habló
+                    <input type="text" value={llamada.notas} onChange={(e) => setLlamada({ ...llamada, notas: e.target.value })}
+                      placeholder="Opcional" className="mt-0.5 w-full rounded-lg border border-gray-300 px-2 py-1.5 text-sm" />
+                  </label>
+                </div>
+                <div className="flex justify-end">
+                  <button onClick={registrarLlamada} disabled={guardando || !llamada.resultado}
+                    className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-50">Registrar llamada</button>
+                </div>
+              </div>
+            )}
+            <ul className="mt-3 space-y-2">
+              {(ficha.llamadas || []).length === 0 && <li className="text-sm text-gray-600">No hay llamadas registradas.</li>}
+              {(ficha.llamadas || []).map((c) => (
+                <li key={c.id} className="rounded-lg border border-gray-100 p-2.5">
+                  <p className="text-sm text-gray-900">
+                    {ficha.resultados_llamada?.[c.resultado] || c.resultado}
+                    {c.duracion_segundos > 0 && <span className="text-gray-600"> · {Math.floor(c.duracion_segundos / 60)}:{String(c.duracion_segundos % 60).padStart(2, '0')} min</span>}
+                  </p>
+                  {c.notas && <p className="break-words text-sm text-gray-700">{c.notas}</p>}
+                  <p className="text-xs text-gray-600">{c.usuario || '—'} · {fechaHora(c.created_at)}</p>
                 </li>
               ))}
             </ul>

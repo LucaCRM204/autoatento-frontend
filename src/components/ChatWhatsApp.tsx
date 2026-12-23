@@ -7,7 +7,7 @@
  * vendedor; si el bot estaba atendiendo, al escribir el vendedor toma la charla.
  */
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Send, Bot, User, Ban, RefreshCw, CheckCheck, MessageCircle, Paperclip, FileText } from 'lucide-react';
+import { Send, Bot, User, Ban, RefreshCw, CheckCheck, MessageCircle, Paperclip, FileText, Mic, Square, X } from 'lucide-react';
 import { api } from '../api';
 import { avisar, mensajeDeError } from '../ui/avisos';
 
@@ -129,6 +129,11 @@ export default function ChatWhatsApp({ leadId, grande = false, onEnviado, inicia
   const [loading, setLoading] = useState(!iniciales);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [puedeAudio, setPuedeAudio] = useState(false);
+  const [grabando, setGrabando] = useState(0); // segundos; 0 = no está grabando
+  const grabadorRef = useRef<MediaRecorder | null>(null);
+  const partesRef = useRef<Blob[]>([]);
+  const relojRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const listaRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -138,6 +143,7 @@ export default function ChatWhatsApp({ leadId, grande = false, onEnviado, inicia
     try {
       const res = await api.get(`/whatsapp/leads/${leadId}`);
       setConversation(res.data.conversation || null);
+      setPuedeAudio(!!res.data.puedeAudio && typeof MediaRecorder !== 'undefined' && !!navigator.mediaDevices?.getUserMedia);
       const msgs: MensajeWA[] = res.data.messages || [];
       setMessages(msgs);
       setError(null);
@@ -204,6 +210,57 @@ export default function ChatWhatsApp({ leadId, grande = false, onEnviado, inicia
     }
   };
 
+  // Audio grabado en el navegador; lo manda el bot propio de la concesionaria
+  const pararReloj = () => { if (relojRef.current) clearInterval(relojRef.current); relojRef.current = null; };
+  useEffect(() => () => { pararReloj(); grabadorRef.current?.stream.getTracks().forEach((t) => t.stop()); }, []);
+
+  const empezarAudio = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      partesRef.current = [];
+      rec.ondataavailable = (e) => { if (e.data.size) partesRef.current.push(e.data); };
+      grabadorRef.current = rec;
+      rec.start();
+      setGrabando(1);
+      const inicio = Date.now();
+      relojRef.current = setInterval(() => setGrabando(Math.max(1, Math.round((Date.now() - inicio) / 1000))), 500);
+    } catch {
+      avisar('No se pudo usar el micrófono. Revisá el permiso del navegador.', 'error');
+    }
+  };
+
+  const terminarAudio = (mandar: boolean) => {
+    const rec = grabadorRef.current;
+    pararReloj();
+    setGrabando(0);
+    if (!rec) return;
+    rec.onstop = async () => {
+      rec.stream.getTracks().forEach((t) => t.stop());
+      grabadorRef.current = null;
+      if (!mandar) return;
+      const blob = new Blob(partesRef.current, { type: rec.mimeType || 'audio/webm' });
+      if (blob.size > 10 * 1024 * 1024) { avisar('El audio es muy largo. Grabá uno más corto.', 'error'); return; }
+      setSending(true);
+      try {
+        const base64 = await new Promise<string>((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(String(r.result).split(',')[1]);
+          r.onerror = () => reject(new Error('No se pudo leer el audio'));
+          r.readAsDataURL(blob);
+        });
+        await api.post(`/whatsapp/leads/${leadId}/send-audio`, { base64, mimetype: blob.type });
+        setTimeout(loadChat, 1000);
+        onEnviado?.();
+      } catch (e) {
+        avisar(mensajeDeError(e, 'No se pudo enviar el audio'), 'error');
+      } finally {
+        setSending(false);
+      }
+    };
+    rec.stop();
+  };
+
   const takeover = async (vendedor: boolean) => {
     try {
       await api.post(`/whatsapp/leads/${leadId}/takeover`, { vendedor });
@@ -250,6 +307,14 @@ export default function ChatWhatsApp({ leadId, grande = false, onEnviado, inicia
 
       {/* Escribir */}
       <div className="bg-white border-t p-3">
+        {grabando > 0 ? (
+          <div className="flex items-center gap-2" role="status" aria-label="Grabando audio">
+            <button onClick={() => terminarAudio(false)} className="p-2.5 rounded-full text-gray-600 hover:bg-gray-100" aria-label="Cancelar audio"><X size={18} /></button>
+            <span className="flex flex-1 items-center gap-2 text-sm text-red-700"><span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-600" />
+              Grabando {Math.floor(grabando / 60)}:{String(grabando % 60).padStart(2, '0')}</span>
+            <button onClick={() => terminarAudio(true)} className="p-2.5 rounded-full bg-green-600 text-white hover:bg-green-700" aria-label="Terminar y enviar audio"><Square size={18} /></button>
+          </div>
+        ) : (
         <div className="flex items-center gap-2">
           <input type="file" ref={fileInputRef} accept="image/jpeg,image/png,image/webp" className="hidden"
             onChange={(e) => { const f = e.target.files?.[0]; if (f) sendImage(f); e.target.value = ''; }} />
@@ -266,7 +331,14 @@ export default function ChatWhatsApp({ leadId, grande = false, onEnviado, inicia
             className="p-2.5 rounded-full bg-green-600 text-white hover:bg-green-700 disabled:opacity-50" aria-label="Enviar">
             {sending ? <RefreshCw size={18} className="animate-spin" /> : <Send size={18} />}
           </button>
+          {puedeAudio && (
+            <button onClick={empezarAudio} disabled={sending}
+              className="p-2.5 rounded-full text-gray-600 hover:bg-gray-100 disabled:opacity-50" title="Grabar un audio" aria-label="Grabar audio">
+              <Mic size={18} />
+            </button>
+          )}
         </div>
+        )}
       </div>
     </div>
   );

@@ -2842,6 +2842,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
           <FichaLead
             key={fichaId}
             leadId={fichaId}
+            puedeRegistrarLlamada={puede(currentUser, "leads", "editar")}
             vendedoresReasignables={getAvailableVendorsForReassign()}
             puedeReasignar={(v) => puedeReasignarLead(v)}
             chatHabilitado={modulo("chat_whatsapp")}
