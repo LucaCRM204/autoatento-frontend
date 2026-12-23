@@ -325,6 +325,11 @@ export default function FichaLead({ leadId, puedeRegistrarLlamada = false, vende
           <EtiquetaSelector etiqueta={lead.etiqueta} disabled={guardando}
             onChange={(et) => cambiar({ etiqueta: et }, et ? 'Temperatura actualizada' : 'Temperatura quitada')} />
         </div>
+        {(lead.vendido_por || lead.vendido_at) && (
+          <p className="mt-2 text-sm text-gray-700">
+            <span className="text-gray-500">Venta:</span> {[lead.vendido_por && `vendió ${lead.vendido_por}`, lead.vendido_at && `el ${new Date(lead.vendido_at).toLocaleDateString('es-AR')}`].filter(Boolean).join(' ')}
+          </p>
+        )}
       </div>
 
       {/* Pestañas (celular y tablet) */}

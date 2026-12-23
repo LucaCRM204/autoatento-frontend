@@ -206,7 +206,8 @@ function Detalle({ id, yoId, p, transiciones, onClose, onCambio }: {
 
   if (!venta) return <Modal titulo={`Venta #${id}`} onClose={onClose}><p className="text-sm text-slate-500">Cargando…</p></Modal>;
 
-  const mia = venta.scoring_user_id === yoId;
+  // Sin nadie a cargo (la tomó alguien que no está en este CRM): la puede seguir cualquiera de scoring
+  const mia = venta.scoring_user_id === yoId || (!venta.scoring_user_id && !['pendiente_supervisor', 'ingresada'].includes(venta.estado));
   const propia = venta.vendedor_id === yoId || venta.supervisor_id === yoId;
   const opciones = (p.jefe ? Object.keys(ESTADOS_VENTA).filter((e) => e !== venta.estado) : (transiciones[venta.estado] || []))
     .filter((e) => p.jefe || (ESTADOS_SCORING.includes(e) && p.tomar && mia) || (ESTADOS_PAGOS.includes(e) && p.pagos));

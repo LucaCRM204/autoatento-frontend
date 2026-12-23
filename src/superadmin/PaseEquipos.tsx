@@ -13,14 +13,14 @@ interface Equipo { cabeza_id: number; tipo: string; nombre: string; rol: string;
 interface Origen { clave: string; nombre: string; conectado: boolean }
 interface Destino { slug: string; nombre: string; marcas: string[]; usuarios: { id: number; name: string; email: string; rol: string }[]; roles?: { id: number; nombre: string }[]; error: string | null }
 interface Depende { tipo: 'dueno' | 'destino' | 'origen'; id?: number; origen?: string; nombre?: string }
-interface Opciones { desde: string; estados: string[] | null; dudosas: boolean; inactivos: 'no' | 'supervisor' | 'repartir'; repetidos: 'pasar' | 'saltear'; bloqueados: boolean; roles: Record<string, number> }
+interface Opciones { desde: string; estados: string[] | null; dudosas: boolean; inactivos: 'no' | 'supervisor' | 'repartir'; repetidos: 'pasar' | 'saltear'; bloqueados: boolean; repartir_en?: 'equipo' | 'crm'; roles: Record<string, number> }
 interface Kn { k: string; n: number }
 interface Vista {
   usuarios: { id: number; nombre: string; nombre_viejo: string | null; login: string; rol: string; jefe: string | null; leads: number; en_destino: 'nuevo' | 'se_unifica' | 'ya_paso'; unifica_con: string | null }[];
   depende_de: { nombre: string; pendiente: boolean };
-  leads: { total: number; nuevos: number; ya_pasados: number; por_estado: Kn[]; por_marca: Kn[]; marca_deducida: number };
+  leads: { total: number; vendidos?: number; nuevos: number; ya_pasados: number; por_estado: Kn[]; por_marca: Kn[]; marca_deducida: number };
   no_pasan: { marca: Rechazo; dudosos: Rechazo };
-  sin_vendedor_activo: { n: number; pasan: boolean; como?: Opciones['inactivos']; sin_equipo?: number; reparto?: { vendedor: string; n: number }[]; detalle: { vendedor: string; n: number }[] };
+  sin_vendedor_activo: { n: number; pasan: boolean; como?: Opciones['inactivos']; sin_equipo?: number; vendidos?: number; reparto?: { vendedor: string; n: number }[]; detalle: { vendedor: string; n: number }[] };
   telefonos_repetidos: { n: number; pasan: boolean };
   problemas: string[]; avisos: string[];
 }
@@ -331,7 +331,7 @@ function Editor({ base, pases, pase, onCerrar, onGuardado }: { base: Base; pases
   const [dep, setDep] = useState(pase ? clave(pase.depende_de) : 'dueno');
   const [estados, setEstados] = useState<string[] | null>(pase?.opciones.estados || null);
   const [dudosas, setDudosas] = useState(!!pase?.opciones.dudosas);
-  const [inactivos, setInactivos] = useState(pase?.opciones.inactivos || 'no');
+  const [inactivos, setInactivos] = useState<Opciones['inactivos'] | 'crm'>(pase?.opciones.inactivos === 'repartir' && pase.opciones.repartir_en === 'crm' ? 'crm' : pase?.opciones.inactivos || 'no');
   const [bloqueados, setBloqueados] = useState(pase?.opciones.bloqueados ?? true);
   const [roles, setRoles] = useState<Record<string, number>>(pase?.opciones.roles || {});
   const [repetidos, setRepetidos] = useState(pase?.opciones.repetidos || 'pasar');
@@ -372,7 +372,7 @@ function Editor({ base, pases, pase, onCerrar, onGuardado }: { base: Base; pases
     const cuerpo = {
       origen, cabeza_id: Number(equipo), nombre: e?.nombre || pase?.nombre, destino_slug: destino, usuarios, nombres,
       depende_de: tipo === 'dueno' ? { tipo } : { tipo, id: Number(b || a), ...(b ? { origen: a } : {}), nombre: candidatos.find((c) => c.k === dep)?.texto.replace(/ \([^)]*\)$/, '') },
-      opciones: { desde, estados, dudosas, inactivos, repetidos, bloqueados, roles }, nota: pase?.nota || null,
+      opciones: { desde, estados, dudosas, inactivos: inactivos === 'crm' ? 'repartir' : inactivos, repartir_en: inactivos === 'crm' ? 'crm' : 'equipo', repetidos, bloqueados, roles }, nota: pase?.nota || null,
     };
     try {
       const r = pase ? await sa.patch(`/pase/${pase.id}`, cuerpo) : await sa.post('/pase', cuerpo);
@@ -429,12 +429,12 @@ function Editor({ base, pases, pase, onCerrar, onGuardado }: { base: Base; pases
                   className={`px-3 py-2 rounded-full text-sm border ${si ? 'bg-acento text-white border-acento' : 'bg-white text-slate-700 border-slate-300'}`}>{lindo(estado)} ({num(n)})</button>;
               })}
             </div>
-            <p className="text-xs text-slate-500 mt-2">Por defecto pasan solo nuevo, contactado, interesado y negociación. La cantidad es de todo el CRM viejo.</p>
+            <p className="text-xs text-slate-500 mt-2">Por defecto pasan solo nuevo, contactado, interesado, negociación y vendido. Los vendidos de vendedores inactivos no se reparten: quedan a cargo del supervisor con el nombre de quien vendió. La cantidad es de todo el CRM viejo.</p>
           </fieldset>
         )}
 
         <div className="grid sm:grid-cols-3 gap-4">
-          <Field label="Leads de vendedores inactivos"><Select value={inactivos} onChange={(x) => setInactivos(x.target.value as Opciones['inactivos'])}><option value="no">No pasan</option><option value="repartir">Se reparten en el equipo (rellamado)</option><option value="supervisor">Pasan al supervisor</option></Select></Field>
+          <Field label="Leads de vendedores inactivos"><Select value={inactivos} onChange={(x) => setInactivos(x.target.value as Opciones['inactivos'] | 'crm')}><option value="no">No pasan</option><option value="repartir">Se reparten en el equipo (rellamado)</option><option value="crm">Se reparten entre los otros equipos (rellamado)</option><option value="supervisor">Pasan al supervisor</option></Select></Field>
           <Field label="Teléfonos que ya están en el nuevo"><Select value={repetidos} onChange={(x) => setRepetidos(x.target.value as Opciones['repetidos'])}><option value="pasar">Pasan igual</option><option value="saltear">No pasan</option></Select></Field>
           <Field label="Leads sin marca clara"><Select value={dudosas ? 'si' : 'no'} onChange={(x) => setDudosas(x.target.value === 'si')}><option value="no">No pasan</option><option value="si">Pasan sin marca</option></Select></Field>
         </div>
