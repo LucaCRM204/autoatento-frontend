@@ -20,10 +20,11 @@ import BotCasa from './BotCasa';
 import { LlamadorGlobal } from './Llamador';
 import { WordmarkPlataforma } from '../tenant/branding';
 import MiCuenta from './MiCuenta';
+import PaseEquipos from './PaseEquipos';
 import { useAvisosNuevos } from './avisosNuevos';
 
 // ---------- mini router (pushState) ----------
-type Ruta = { vista: 'tenants' } | { vista: 'nuevo' } | { vista: 'tenant'; id: number; tab?: string } | { vista: 'uso' } | { vista: 'auditoria' } | { vista: 'ia' } | { vista: 'avisos' } | { vista: 'errores' } | { vista: 'sistema' } | { vista: 'bot' } | { vista: 'llamador' } | { vista: 'cuenta' };
+type Ruta = { vista: 'tenants' } | { vista: 'nuevo' } | { vista: 'tenant'; id: number; tab?: string } | { vista: 'uso' } | { vista: 'auditoria' } | { vista: 'ia' } | { vista: 'avisos' } | { vista: 'errores' } | { vista: 'sistema' } | { vista: 'bot' } | { vista: 'llamador' } | { vista: 'cuenta' } | { vista: 'pase' };
 
 function leerRuta(): Ruta {
   const p = window.location.pathname.replace(/^\/superadmin\/?/, '').split('/').filter(Boolean);
@@ -37,6 +38,7 @@ function leerRuta(): Ruta {
   if (p[0] === 'sistema') return { vista: 'sistema' };
   if (p[0] === 'bot') return { vista: 'bot' };
   if (p[0] === 'llamador') return { vista: 'llamador' };
+  if (p[0] === 'pase') return { vista: 'pase' };
   if (p[0] === 'cuenta') return { vista: 'cuenta' };
   return { vista: 'tenants' };
 }
@@ -78,6 +80,7 @@ function Panel({ ruta, yo, salir }: { ruta: Ruta; yo: { email: string } | null; 
   const nuevos = useAvisosNuevos();
   const nav = [
     { path: '', label: 'Tenants', activo: ruta.vista === 'tenants' || ruta.vista === 'tenant' || ruta.vista === 'nuevo' },
+    { path: '/pase', label: 'Pase de equipos', activo: ruta.vista === 'pase' },
     { path: '/bot', label: 'Bot de WhatsApp', activo: ruta.vista === 'bot' },
     { path: '/ia', label: 'IA', activo: ruta.vista === 'ia' },
     { path: '/avisos', label: 'Avisos', activo: ruta.vista === 'avisos', badge: nuevos },
@@ -118,6 +121,7 @@ function Panel({ ruta, yo, salir }: { ruta: Ruta; yo: { email: string } | null; 
         {ruta.vista === 'tenants' && <ListaTenants />}
         {ruta.vista === 'nuevo' && <AltaTenant onCreado={(id) => ir(`/t/${id}`)} />}
         {ruta.vista === 'tenant' && <TenantDetalle id={ruta.id} tab={ruta.tab} />}
+        {ruta.vista === 'pase' && <PaseEquipos />}
         {ruta.vista === 'uso' && <Uso />}
         {ruta.vista === 'auditoria' && <Auditoria />}
         {ruta.vista === 'ia' && <IA />}

@@ -20,6 +20,8 @@ export type DatosE2E = {
   /** Cuentas Atiendex: con la demo de barbería y recién creada (asistente de alta). */
   atx: { slug: string; id: number };
   atxAlta: { slug: string; id: number };
+  /** CRM nuevo y vacío, destino del pase de equipos (el viejo de prueba hace de GoldPlan). */
+  pase: { slug: string; nombre: string };
 };
 
 export const datos = (): DatosE2E => JSON.parse(process.env.E2E_DATOS || '{}');
