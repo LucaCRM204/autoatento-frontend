@@ -34,6 +34,7 @@ import {
   PhoneOutgoing,
   Shield,
   ScrollText,
+  ClipboardCheck,
 } from "lucide-react";
 import { hayVueltaOAuth } from "./atiendex/oauth";
 // Turnos (Atiendex) dentro del CRM: se carga solo si la cuenta tiene agenda
@@ -68,6 +69,7 @@ import { exportarLeadsExcel, rangoDelMes } from "./services/exportar";
 import { puede, esOwner, alcanceDe, veTodo, soloPropios, recibeLeads, nombreRol, colorRol, ancestrosRol, rolesQuePuedeDar, rolesActivos, rolPorId, cargarRoles, onRoles, OWNER_ID } from "./permisos";
 import RolesPermisos from "./components/RolesPermisos";
 import Auditoria from "./components/Auditoria";
+import Scoring from "./components/Scoring";
 import { CamposNuevoLead, EtiquetaSelector, CamposFicha, ResumenLead } from "./components/CamposLead";
 import { leerCamposNuevoLead, limpiarCamposNuevoLead } from "./components/camposNuevoLead";
 import { estados, fuentes, v as voc, etiquetas as etiquetasCrm, camposExtra, campoColumna, completarPlantilla, crm as crmCfg, parseCampos, esGanada } from "./tenant/crm";
@@ -257,7 +259,7 @@ type Alert = {
 };
 /** Alerta tal como la devuelve GET /api/alertas. */
 type AlertaApi = { id: number; user_id: number; type: string; message: string; timestamp: string; is_read: number | boolean; lead_nombre?: string | null; lead_id?: number | null };
-type Seccion = "dashboard" | "leads" | "calendar" | "ranking" | "users" | "alerts" | "team" | "tareas" | "analytics" | "metas" | "asignar_tareas" | "whatsapp" | "whatsapp_admin" | "whatsapp_conexion" | "agente" | "configuracion" | "turnos" | "llamador" | "roles" | "auditoria";
+type Seccion = "dashboard" | "leads" | "calendar" | "ranking" | "users" | "alerts" | "team" | "tareas" | "analytics" | "metas" | "asignar_tareas" | "whatsapp" | "whatsapp_admin" | "whatsapp_conexion" | "agente" | "configuracion" | "turnos" | "llamador" | "roles" | "auditoria" | "scoring";
 /** Cambio del historial de un lead (GET /leads/:id/historial). */
 type HistorialEntrada = { action: string; field_name?: string | null; old_value?: string | null; new_value?: string | null; created_at: string; user_name?: string | null };
 type NotaApi = { id: number; lead_id?: number; leadId?: number; texto: string; usuario?: string; user_id?: number; userId?: number; timestamp: string };
@@ -335,6 +337,9 @@ export default function CRM() {
   const [activeSection, setActiveSection] = useState<
   Seccion
 >(() => (hayVueltaOAuth() ? "turnos" : "dashboard"));
+  // Scoring de ventas: se recarga con cada aviso en tiempo real; "Cargar venta" desde un lead
+  const [scoringTick, setScoringTick] = useState(0);
+  const [leadParaScoring, setLeadParaScoring] = useState<number | null>(null);
   // Si la sesión se cerró sola (venció, usuario dado de baja), el login muestra el motivo
   const [loginError, setLoginError] = useState(() => {
     const m = sessionStorage.getItem(AVISO_LOGIN);
@@ -523,6 +528,7 @@ const [equipoDestinoReasignacion, setEquipoDestinoReasignacion] = useState<strin
       listUsers().then((uu) => setUsers(uu || [])).catch(() => {});
     },
     onPermisosActualizados: () => refrescarMisPermisos(),
+    onScoring: () => setScoringTick((t) => t + 1),
     onNotification: (n: RealtimeNotification) => {
       if (!n?.targetUserId || n.targetUserId === currentUser?.id) {
         cargarAlertas();
@@ -1836,7 +1842,8 @@ const handleAsignarTareaAVendedor = async () => {
 /** Tablero: dueño y director cuentan todo lo que ven (incluidos los sin asignar); el resto, lo asignado a su equipo. */
 /** Etapas que se pueden elegir (si el lead está en una que ya no existe, se muestra igual para no perderla). */
 const opcionesEstado = (actual: string) => {
-  const todas = Object.entries(estados);
+  // Las etapas protegidas del scoring no se eligen a mano (solo se muestra la actual)
+  const todas = Object.entries(estados).filter(([k, e]) => !e.protegida || k === actual);
   return actual && !(actual in estados) ? [...todas, [actual, { label: actual, color: "bg-gray-500" }] as const] : todas;
 };
 // Mi Equipo: leads del equipo en el mes/año elegidos en el Dashboard (tarjetas y lista usan lo mismo)
@@ -2670,6 +2677,9 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
     { key: "calendar", label: "Agenda", Icon: Calendar },
     ...(modulo("agenda") ? [{ key: "turnos", label: "Turnos (Atiendex)", Icon: CalendarCheck }] : []),
     ...(modulo("llamador") && puede(currentUser, "reportes", "ver") && puede(currentUser, "leads", "reasignar") ? [{ key: "llamador", label: "Llamadas con IA", Icon: PhoneOutgoing }] : []),
+    ...(modulo("scoring") && (puede(currentUser, "scoring", "ver") || puede(currentUser, "scoring_pagos", "ver"))
+      ? [{ key: "scoring", label: "Scoring", Icon: ClipboardCheck }]
+      : []),
     ...(modulo("ranking") ? [{ key: "ranking", label: "Ranking", Icon: Trophy }] : []),
     
     // Gestión de Metas
@@ -2812,6 +2822,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
             puedeReasignar={(v) => puedeReasignarLead(v)}
             chatHabilitado={modulo("chat_whatsapp")}
             onVolver={() => irA("/")}
+            onCargarVenta={modulo("scoring") && puede(currentUser, "scoring", "crear") ? () => { setLeadParaScoring(fichaId); irASeccion("scoring"); } : undefined}
           />
         ) : (<>
         {/* Dashboard */}
@@ -5801,6 +5812,15 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
 )}
 {activeSection === "auditoria" && puede(currentUser, "auditoria", "ver") && (
   <Auditoria />
+)}
+{activeSection === "scoring" && modulo("scoring") && currentUser && (
+  <Scoring
+    yoId={currentUser.id}
+    tick={scoringTick}
+    leadParaCargar={leadParaScoring}
+    onLeadCargado={() => setLeadParaScoring(null)}
+    leads={leads.map((l) => ({ id: l.id, nombre: l.nombre, telefono: l.telefono, modelo: l.modelo, assigned_to: l.vendedor, vendedor: users.find((u) => u.id === l.vendedor)?.name || null }))}
+  />
 )}
 {activeSection === "configuracion" && puede(currentUser, "configuracion", "editar") && (
   <Configuracion onMarcaCambiada={recargarTenant} />

@@ -19,7 +19,8 @@ export type ColorNombre =
 export type TipoEtapa = 'abierta' | 'ganada' | 'perdida' | 'invalida';
 export type TipoCampo = 'texto' | 'texto_largo' | 'numero' | 'moneda' | 'fecha' | 'select' | 'si_no' | 'telefono' | 'email';
 
-export interface Etapa { key: string; label: string; color: ColorNombre | string; tipo: TipoEtapa }
+/** protegida: etapa del scoring (la pone solo el flujo de scoring, no se elige a mano). */
+export interface Etapa { key: string; label: string; color: ColorNombre | string; tipo: TipoEtapa; protegida?: boolean }
 export interface Campo {
   key: string; label: string; tipo: TipoCampo;
   columna?: 'modelo' | 'formaPago' | 'infoUsado' | 'entrega' | 'marca';
@@ -100,7 +101,7 @@ export const roles: Record<string, string> = {
   vendedor: 'Vendedor',
 };
 
-export const estados: Record<string, { label: string; color: string; tipo?: TipoEtapa }> = {
+export const estados: Record<string, { label: string; color: string; tipo?: TipoEtapa; protegida?: boolean }> = {
   nuevo: { label: 'Nuevo', color: 'bg-sky-600', tipo: 'abierta' },
   contactado: { label: 'Contactado', color: 'bg-yellow-500', tipo: 'abierta' },
   interesado: { label: 'Interesado', color: 'bg-orange-500', tipo: 'abierta' },
@@ -142,7 +143,7 @@ export function aplicarCrm(crm?: CrmConfig | null) {
   crmActual = crm;
   if (crm.etapas?.length) {
     const e: typeof estados = {};
-    for (const et of crm.etapas) e[et.key] = { label: et.label, color: colorFuerte(et.color), tipo: et.tipo };
+    for (const et of crm.etapas) e[et.key] = { label: et.label, color: colorFuerte(et.color), tipo: et.tipo, protegida: !!et.protegida };
     reemplazar(estados, e);
   }
   if (crm.fuentes?.length) {

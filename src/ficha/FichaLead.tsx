@@ -42,6 +42,8 @@ type Props = {
   puedeReasignar: (vendedorActual: number | null) => boolean;
   chatHabilitado: boolean;
   onVolver: () => void;
+  /** Scoring prendido y con permiso de cargar ventas: botón "Cargar venta". */
+  onCargarVenta?: () => void;
 };
 
 type Pestana = 'chat' | 'origen' | 'historial' | 'notas' | 'datos';
@@ -83,7 +85,7 @@ function haceCuanto(s?: string | null) {
   return dias === 1 ? 'ayer' : `hace ${dias} días`;
 }
 
-export default function FichaLead({ leadId, vendedoresReasignables, puedeReasignar, chatHabilitado, onVolver }: Props) {
+export default function FichaLead({ leadId, vendedoresReasignables, puedeReasignar, chatHabilitado, onVolver, onCargarVenta }: Props) {
   const [ficha, setFicha] = useState<Ficha | null>(null);
   const [error, setError] = useState<{ msg: string; codigo?: number } | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -246,6 +248,12 @@ export default function FichaLead({ leadId, vendedoresReasignables, puedeReasign
                   <MessageCircle size={14} /> Abrir WhatsApp
                 </a>
               )}
+              {onCargarVenta && !estados[lead.estado]?.protegida && (
+                <button onClick={onCargarVenta}
+                  className="inline-flex items-center gap-1 rounded-full bg-blue-600 px-3 py-1 text-xs font-medium text-white hover:bg-blue-700">
+                  <ClipboardList size={14} /> Cargar venta
+                </button>
+              )}
             </div>
           </div>
           <button onClick={() => cargar(true)} className="rounded-lg p-2 text-gray-600 hover:bg-gray-100" aria-label="Actualizar la ficha" title="Actualizar">
@@ -259,7 +267,7 @@ export default function FichaLead({ leadId, vendedoresReasignables, puedeReasign
             <select id="ficha-etapa" value={lead.estado} disabled={guardando}
               onChange={(e) => cambiar({ estado: e.target.value }, `Etapa: ${estados[e.target.value]?.label || e.target.value}`)}
               className="w-full rounded-lg border border-gray-300 px-2 py-1.5 text-sm sm:px-3 sm:py-2">
-              {Object.entries(estados).map(([k, e]) => <option key={k} value={k}>{e.label}</option>)}
+              {Object.entries(estados).filter(([k, e]) => !e.protegida || k === lead.estado).map(([k, e]) => <option key={k} value={k}>{e.label}</option>)}
               {!(lead.estado in estados) && <option value={lead.estado}>{lead.estado}</option>}
             </select>
           </div>

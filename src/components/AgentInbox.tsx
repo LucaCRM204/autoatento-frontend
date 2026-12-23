@@ -16,6 +16,7 @@ import { mensajeDeError, pedirTexto } from '../ui/avisos';
 import { Bot, Check, X, RefreshCw, Clock, AlertTriangle, Send, Search, CheckCircle2, XCircle } from 'lucide-react';
 import { api } from '../api';
 import Dialogo from '../ui/Dialogo';
+import { estados } from '../tenant/crm';
 
 type Modo = 'off' | 'shadow' | 'auto';
 
@@ -31,6 +32,8 @@ type Config = {
   whatsapp_automatico: boolean;
   max_acciones_corrida: number;
   instrucciones_extra: string;
+  /** Etapas que el agente no toca (las protegidas del scoring se suman solas en el servidor). */
+  estados_protegidos?: string[];
   /** La IA del tenant está apagada desde el panel de Alluma CRM. */
   apagada_por_plataforma?: boolean;
 };
@@ -605,6 +608,10 @@ function Ajustes({ config, onGuardado }: { config: Config; onGuardado: (msg: str
   const toggleTool = (t: string) =>
     set('tools_con_aprobacion', f.tools_con_aprobacion.includes(t) ? f.tools_con_aprobacion.filter((x) => x !== t) : [...f.tools_con_aprobacion, t]);
 
+  const protegidos = f.estados_protegidos || [];
+  const toggleProtegido = (k: string) =>
+    set('estados_protegidos', protegidos.includes(k) ? protegidos.filter((x) => x !== k) : [...protegidos, k]);
+
   const guardar = async () => {
     if (!f.dias_laborales.length) { setErr('Elegí al menos un día laboral'); return; }
     if (f.horario_fin <= f.horario_inicio) { setErr('La hora de cierre tiene que ser posterior a la de apertura'); return; }
@@ -619,6 +626,7 @@ function Ajustes({ config, onGuardado }: { config: Config; onGuardado: (msg: str
         ...(mode !== 'off' ? { mode } : {}),
         dias_laborales: f.dias_laborales.join(','),
         tools_con_aprobacion: f.tools_con_aprobacion.join(','),
+        estados_protegidos: protegidos.join(','),
       });
       onGuardado('Ajustes guardados');
     } catch (e) {
@@ -723,6 +731,22 @@ function Ajustes({ config, onGuardado }: { config: Config; onGuardado: (msg: str
           ))}
         </div>
         <p className="mt-1 text-xs text-slate-500">Fuera de horario no avisa por SLA ni estancados, y nunca agenda recordatorios ahí.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend className="text-sm font-semibold text-slate-900">Etapas que el agente no toca</legend>
+        <p className="text-xs text-slate-500">Con un lead en estas etapas el agente no escribe notas, no agenda, no reasigna, no manda WhatsApp ni cambia la etapa.</p>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {Object.entries(estados).filter(([, e]) => !e.protegida).map(([k, e]) => (
+            <button key={k} type="button" onClick={() => toggleProtegido(k)} aria-pressed={protegidos.includes(k)}
+              className={`rounded-md px-2.5 py-1 text-sm ${protegidos.includes(k) ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
+              {e.label}
+            </button>
+          ))}
+          {Object.entries(estados).filter(([, e]) => e.protegida).map(([k, e]) => (
+            <span key={k} className="rounded-md bg-slate-200 px-2.5 py-1 text-sm text-slate-500" title="Etapa del scoring: siempre protegida">{e.label} 🔒</span>
+          ))}
+        </div>
       </fieldset>
 
       <label className="block">

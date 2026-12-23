@@ -29,6 +29,8 @@ interface UseRealtimeOptions {
   onUsuariosActualizados?: (data: { userId?: number }) => void;
   /** Cambió algo de MI acceso: se recargan mis permisos sin volver a entrar. */
   onPermisosActualizados?: () => void;
+  /** Cambió una venta del scoring, o me llegó una alerta o un mensaje del scoring. */
+  onScoring?: () => void;
   /** Token de la sesión: el socket se (re)conecta cuando cambia. Si no se pasa, usa el de localStorage. */
   token?: string | null;
 }
@@ -76,6 +78,7 @@ export function useRealtime(options: UseRealtimeOptions = {}) {
     newSocket.on('roles:actualizados', () => optionsRef.current.onRolesActualizados?.());
     newSocket.on('usuarios:actualizados', (d: { userId?: number }) => optionsRef.current.onUsuariosActualizados?.(d || {}));
     newSocket.on('permisos:actualizados', () => optionsRef.current.onPermisosActualizados?.());
+    for (const ev of ['scoring:actualizado', 'scoring:alerta', 'scoring:mensaje_nuevo']) newSocket.on(ev, () => optionsRef.current.onScoring?.());
 
     newSocket.on('notification', (notification: RealtimeNotification) => {
       setNotifications(prev => [notification, ...prev]);
