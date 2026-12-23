@@ -93,6 +93,7 @@ import { generarPresupuestoPDF } from "./services/presupuestos";
 // import { PushNotificationSettings } from './components/PushNotificationSettings';
 import WhatsAppPanel from './components/WhatsAppPanel';
 import LeadDistribution from './components/DistribucionLeads';
+import RepartoVendedores from './components/RepartoVendedores';
 import AgentInbox from './components/AgentInbox';
 import MisTareas from './components/MisTareas';
 import { mostrarLinkCopiable, AYUDA_INVITACION } from './components/mostrarLink';
@@ -4514,6 +4515,9 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
 
               {/* Distribución de leads del equipo */}
               <LeadDistribution />
+
+              {/* Pausar leads de un vendedor y marcas por vendedor */}
+              {puede(currentUser, "reparto", "ver") && <RepartoVendedores />}
 
               {/* Estadísticas por estado tipo dashboard */}
               <div className="bg-white rounded-xl shadow-lg p-6">

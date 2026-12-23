@@ -16,8 +16,10 @@ import { aplicarCrm, colorFuerte, colorSuave, type CrmConfig, type TipoCampo, ty
 import { urlRecurso } from '../tenant/store';
 import IaDelNegocio from './IaDelNegocio';
 import EntrenamientoBot from './EntrenamientoBot';
+import EntradasLeads from './EntradasLeads';
+import { useTenant } from '../tenant/useTenant';
 
-type Seccion = 'marca' | 'etapas' | 'campos' | 'etiquetas' | 'fuentes' | 'plantillas' | 'bot' | 'ia' | 'textos';
+type Seccion = 'marca' | 'etapas' | 'campos' | 'etiquetas' | 'fuentes' | 'entradas' | 'plantillas' | 'bot' | 'ia' | 'textos';
 
 interface Vista {
   rubro: string;
@@ -38,6 +40,7 @@ const SECCIONES: { key: Seccion; label: string }[] = [
   { key: 'campos', label: 'Campos' },
   { key: 'etiquetas', label: 'Etiquetas' },
   { key: 'fuentes', label: 'Fuentes' },
+  { key: 'entradas', label: 'Entradas de leads' },
   { key: 'plantillas', label: 'Plantillas' },
   { key: 'bot', label: 'Entrenamiento del bot' },
   { key: 'ia', label: 'IA' },
@@ -78,6 +81,7 @@ function mover<T>(arr: T[], i: number, d: -1 | 1): T[] {
 }
 
 export default function Configuracion({ onMarcaCambiada }: { onMarcaCambiada?: () => void }) {
+  const { modulo } = useTenant();
   const [vista, setVista] = useState<Vista | null>(null);
   const [error, setError] = useState('');
   const [seccion, setSeccion] = useState<Seccion>(() => (window.location.hash === '#entrenamiento-bot' ? 'bot' : 'marca'));
@@ -118,7 +122,7 @@ export default function Configuracion({ onMarcaCambiada }: { onMarcaCambiada?: (
       {vista.ia && seccion !== 'ia' && <ResumenIa ia={vista.ia} onVer={() => setSeccion('ia')} />}
 
       <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-2">
-        {SECCIONES.filter((s) => (s.key !== 'ia' && s.key !== 'bot') || vista.ia).map((s) => {
+        {SECCIONES.filter((s) => ((s.key !== 'ia' && s.key !== 'bot') || vista.ia) && (s.key !== 'entradas' || modulo('crm_ventas'))).map((s) => {
           const tocada = s.key === 'ia' || s.key === 'bot' ? false
             : s.key === 'textos' ? personalizado.includes('vocabulario')
             : personalizado.includes(s.key);
@@ -137,6 +141,7 @@ export default function Configuracion({ onMarcaCambiada }: { onMarcaCambiada?: (
         {seccion === 'campos' && <Campos vista={vista} guardar={guardarCrm} />}
         {seccion === 'etiquetas' && <Etiquetas vista={vista} guardar={guardarCrm} />}
         {seccion === 'fuentes' && <Fuentes vista={vista} guardar={guardarCrm} />}
+        {seccion === 'entradas' && modulo('crm_ventas') && <EntradasLeads />}
         {seccion === 'plantillas' && <Plantillas vista={vista} guardar={guardarCrm} />}
         {seccion === 'bot' && vista.ia && <EntrenamientoBot />}
         {seccion === 'ia' && vista.ia && <IaDelNegocio />}
