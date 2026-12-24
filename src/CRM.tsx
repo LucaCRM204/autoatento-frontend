@@ -4383,7 +4383,7 @@ const getProgresoMes = (vendedor_id: number, mes: string = mesLocal()) => {
                   aria-label="Agenda de"
                   value={selectedCalendarUserId ?? ""}
                   onChange={(e) => setSelectedCalendarUserId(e.target.value ? parseInt(e.target.value, 10) : null)}
-                  className="px-3 py-2 border border-gray-300 rounded-lg"
+                  className="w-full sm:w-auto max-w-full min-w-0 px-3 py-2 border border-gray-300 rounded-lg"
                 >
                   <option value="">Mi agenda</option>
                   {visibleUsers

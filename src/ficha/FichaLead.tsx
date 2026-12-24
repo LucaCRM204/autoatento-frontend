@@ -33,6 +33,7 @@ type LeadFicha = {
   infoUsado?: string | null; estado: string; etiqueta?: string | null; fuente?: string | null; notas?: string | null;
   campos?: Record<string, unknown> | null; vendedor: number | null; vendedor_nombre: string | null; vendedor_activo: boolean | null;
   created_at: string; creado_por_nombre: string | null; atender_humano?: number | boolean; atender_motivo?: string | null;
+  vendido_por?: string | null; vendido_at?: string | null;
 };
 type Llamada = { id: number; duracion_segundos: number; resultado: string; notas: string | null; created_at: string; usuario: string | null };
 type Ficha = {
