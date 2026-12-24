@@ -7,9 +7,10 @@
  * vendedor; si el bot estaba atendiendo, al escribir el vendedor toma la charla.
  */
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Send, Bot, User, Ban, RefreshCw, CheckCheck, MessageCircle, Paperclip, FileText, Mic, Square, X } from 'lucide-react';
+import { Send, Bot, User, Ban, RefreshCw, CheckCheck, MessageCircle, Paperclip, Mic, Square, X } from 'lucide-react';
 import { api } from '../api';
 import { avisar, mensajeDeError } from '../ui/avisos';
+import ArchivoChat from './ArchivoChat';
 
 export type MensajeWA = {
   id: number;
@@ -33,7 +34,10 @@ type Conversation = {
   vendorTakeover: boolean;
   pausaMotivo?: string | null;
   baja?: boolean;
+  derivado?: boolean;
 };
+
+type Linea = { tipo: string | null; conectada: boolean | null; aviso: string | null };
 
 const MOTIVO_PAUSA: Record<string, string> = {
   vendedor: 'respondió un vendedor', derivado: 'derivado a una persona', manual: 'lo pausó alguien del equipo',
@@ -44,38 +48,25 @@ const NOMBRE_ADJUNTO: Record<string, string> = {
   video: '🎬 Video', document: '📄 Documento', documento: '📄 Documento', sticker: '🙂 Sticker', location: '📍 Ubicación',
 };
 
+const CLASE: Record<string, 'image' | 'audio' | 'video' | 'document'> = {
+  image: 'image', imagen: 'image', sticker: 'image', audio: 'audio', ptt: 'audio', voice: 'audio', video: 'video', document: 'document', documento: 'document',
+};
+/** Lo que acompaña al adjunto: el texto de la foto, el nombre del archivo o lo que dice el audio, sin la etiqueta "[Audio]". */
+const sinEtiqueta = (m: MensajeWA) => (m.media_type ? (m.message || '').replace(/^\[(Audio|Imagen|Video|Archivo)\]\s*/, '') : m.message || '');
+
 /** Foto, audio, video o documento de un mensaje. */
 export function Adjunto({ msg, grande = false }: { msg: MensajeWA; grande?: boolean }) {
   if (!msg.media_type) return null;
   const tipo = msg.media_type.toLowerCase();
-  const url = msg.media_url && /^https?:\/\//i.test(msg.media_url) ? msg.media_url : null;
-  if (url && (tipo === 'image' || tipo === 'imagen' || tipo === 'sticker')) {
-    return (
-      <a href={url} target="_blank" rel="noopener noreferrer" className="block mb-1">
-        <img src={url} alt="Foto del chat" className={`rounded max-w-full ${grande ? 'max-h-96' : 'max-h-60'}`} loading="lazy" />
-      </a>
-    );
+  const clase = CLASE[tipo];
+  if (clase && msg.media_url?.startsWith('/')) {
+    return <ArchivoChat ruta={msg.media_url} tipo={clase} grande={grande} nombre={clase === 'document' ? sinEtiqueta(msg) || undefined : undefined} />;
   }
-  if (url && (tipo === 'audio' || tipo === 'ptt' || tipo === 'voice')) {
-    return <audio controls src={url} className="max-w-full mb-1" />;
-  }
-  if (url && tipo === 'video') {
-    return <video controls src={url} className={`rounded max-w-full mb-1 ${grande ? 'max-h-96' : 'max-h-60'}`} preload="metadata" />;
-  }
-  const nombre = NOMBRE_ADJUNTO[tipo] || '📎 Archivo';
-  if (url && (tipo === 'document' || tipo === 'documento')) {
-    return (
-      <a href={url} target="_blank" rel="noopener noreferrer" className="mb-1 flex items-center gap-2 rounded border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 hover:bg-gray-100">
-        <FileText size={16} /> Abrir documento
-      </a>
-    );
-  }
-  return (
-    <p className="text-sm text-gray-600 mb-0.5">
-      {url ? <a href={url} target="_blank" rel="noopener noreferrer" className="underline">{nombre}</a> : `${nombre} (se ve en el teléfono)`}
-    </p>
-  );
+  return <p className="text-sm text-gray-600 mb-0.5">{NOMBRE_ADJUNTO[tipo] || '📎 Archivo'} (se ve en el teléfono)</p>;
 }
+
+// Mandar por WhatsApp puede tardar más que un pedido común
+const ESPERA = { timeout: 90000 };
 
 const AUTOR: Record<string, string> = {
   bot: '🤖 Bot',
@@ -94,6 +85,10 @@ function horaMensaje(m: MensajeWA) {
 
 export function BurbujaMensaje({ msg, grande = false }: { msg: MensajeWA; grande?: boolean }) {
   const isOut = msg.direction === 'out';
+  const clase = CLASE[(msg.media_type || '').toLowerCase()];
+  const esAudio = clase === 'audio';
+  // El nombre del archivo ya va en su botón
+  const texto = clase === 'document' && msg.media_url ? '' : sinEtiqueta(msg);
   const autor = isOut ? AUTOR[msg.sent_by || 'bot'] || '👤 Enviado' : null;
   return (
     <div className={`flex ${isOut ? 'justify-end' : 'justify-start'}`}>
@@ -102,7 +97,9 @@ export function BurbujaMensaje({ msg, grande = false }: { msg: MensajeWA; grande
       }`}>
         {autor && <p className="text-[11px] font-semibold mb-0.5 text-green-700">{autor}</p>}
         <Adjunto msg={msg} grande={grande} />
-        {msg.message && <p className={`${grande ? 'text-[15px]' : 'text-sm'} whitespace-pre-wrap break-words`}>{msg.message}</p>}
+        {texto && (esAudio
+          ? <p className="text-sm italic text-gray-700 whitespace-pre-wrap break-words"><span className="not-italic font-semibold">Dice: </span>{texto}</p>
+          : <p className={`${grande ? 'text-[15px]' : 'text-sm'} whitespace-pre-wrap break-words`}>{texto}</p>)}
         <div className="flex items-center justify-end gap-1 mt-1">
           <span className="text-[11px] text-gray-500">{horaMensaje(msg)}</span>
           {isOut && <CheckCheck size={12} className="text-blue-400" />}
@@ -130,6 +127,7 @@ export default function ChatWhatsApp({ leadId, grande = false, onEnviado, inicia
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [puedeAudio, setPuedeAudio] = useState(false);
+  const [linea, setLinea] = useState<Linea | null>(null);
   const [grabando, setGrabando] = useState(0); // segundos; 0 = no está grabando
   const grabadorRef = useRef<MediaRecorder | null>(null);
   const partesRef = useRef<Blob[]>([]);
@@ -143,7 +141,8 @@ export default function ChatWhatsApp({ leadId, grande = false, onEnviado, inicia
     try {
       const res = await api.get(`/whatsapp/leads/${leadId}`);
       setConversation(res.data.conversation || null);
-      setPuedeAudio(!!res.data.puedeAudio && typeof MediaRecorder !== 'undefined' && !!navigator.mediaDevices?.getUserMedia);
+      setPuedeAudio(!!res.data.puedeAudio);
+      setLinea(res.data.linea || null);
       const msgs: MensajeWA[] = res.data.messages || [];
       setMessages(msgs);
       setError(null);
@@ -173,7 +172,7 @@ export default function ChatWhatsApp({ leadId, grande = false, onEnviado, inicia
     if (!msg || sending) return;
     setSending(true);
     try {
-      await api.post(`/whatsapp/leads/${leadId}/send`, { message: msg });
+      await api.post(`/whatsapp/leads/${leadId}/send`, { message: msg }, ESPERA);
       setNewMessage('');
       await loadChat();
       onEnviado?.();
@@ -199,7 +198,7 @@ export default function ChatWhatsApp({ leadId, grande = false, onEnviado, inicia
         base64,
         mimetype: file.type,
         caption: newMessage.trim() || undefined,
-      });
+      }, ESPERA);
       setNewMessage('');
       await loadChat();
       onEnviado?.();
@@ -215,6 +214,7 @@ export default function ChatWhatsApp({ leadId, grande = false, onEnviado, inicia
   useEffect(() => () => { pararReloj(); grabadorRef.current?.stream.getTracks().forEach((t) => t.stop()); }, []);
 
   const empezarAudio = async () => {
+    if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices?.getUserMedia) { avisar('Este navegador no permite grabar audios. Probá con Chrome.', 'error'); return; }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const rec = new MediaRecorder(stream);
@@ -249,7 +249,7 @@ export default function ChatWhatsApp({ leadId, grande = false, onEnviado, inicia
           r.onerror = () => reject(new Error('No se pudo leer el audio'));
           r.readAsDataURL(blob);
         });
-        await api.post(`/whatsapp/leads/${leadId}/send-audio`, { base64, mimetype: blob.type });
+        await api.post(`/whatsapp/leads/${leadId}/send-audio`, { base64, mimetype: blob.type }, ESPERA);
         setTimeout(loadChat, 1000);
         onEnviado?.();
       } catch (e) {
@@ -260,6 +260,8 @@ export default function ChatWhatsApp({ leadId, grande = false, onEnviado, inicia
     };
     rec.stop();
   };
+
+  const botCallado = !!conversation && (conversation.vendorTakeover || !!conversation.derivado);
 
   const takeover = async (vendedor: boolean) => {
     try {
@@ -278,16 +280,20 @@ export default function ChatWhatsApp({ leadId, grande = false, onEnviado, inicia
           <span className="text-xs text-gray-600 flex items-center gap-1">
             {conversation.baja
               ? <><Ban size={12} className="text-red-600" /> Pidió que no le escriban más (baja)</>
-              : conversation.vendorTakeover
-                ? <><User size={12} className="text-green-600" /> Bot en pausa{MOTIVO_PAUSA[conversation.pausaMotivo || ''] ? ` · ${MOTIVO_PAUSA[conversation.pausaMotivo || '']}` : ''}</>
+              : botCallado
+                ? <><User size={12} className="text-green-600" /> Bot en pausa{(() => { const m = MOTIVO_PAUSA[conversation.pausaMotivo || ''] || (conversation.derivado ? 'ya lo derivó a un asesor' : ''); return m ? ` · ${m}` : ''; })()}</>
                 : <><Bot size={12} className="text-blue-500" /> Bot atendiendo</>}
           </span>
-          {conversation.baja ? null : !conversation.vendorTakeover ? (
+          {conversation.baja ? null : !botCallado ? (
             <button onClick={() => takeover(true)} className="text-xs bg-green-600 text-white px-3 py-1 rounded-full hover:bg-green-700">Pausar bot y atender yo</button>
           ) : (
             <button onClick={() => takeover(false)} className="text-xs bg-blue-100 text-blue-700 px-3 py-1 rounded-full hover:bg-blue-200">🤖 Volver a activar bot</button>
           )}
         </div>
+      )}
+
+      {linea?.aviso && (
+        <p role="status" className={`border-b px-4 py-2 text-xs ${linea.conectada ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-900'}`}>{linea.aviso}</p>
       )}
 
       {/* Mensajes */}

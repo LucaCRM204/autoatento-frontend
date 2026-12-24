@@ -3,6 +3,7 @@
  * el celular del negocio), el bot se calla en ESA charla; vuelve solo después de unas horas sin
  * mensajes del equipo (Configuración > Reglas) o con el botón "Reactivar bot".
  */
+import ArchivoChat from '../components/ArchivoChat';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Bot, Search, Send } from 'lucide-react';
 import { agenda, type Charla, type Conversacion } from './api';
@@ -103,7 +104,7 @@ function Charla({ tel, onVolver, onCambio }: { tel: string; onVolver: () => void
         {!c ? <Cargando /> : c.mensajes.map((m) => (
           <div key={m.id} className={`flex ${m.direccion === 'out' ? 'justify-end' : 'justify-start'}`}>
             <div className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm ${m.direccion === 'out' ? 'rounded-br-sm bg-atx-rojo/90 text-white' : 'rounded-bl-sm bg-atx-panel2'}`}>
-              {m.media && (m.media.tipo.startsWith('image') ? <img src={m.media.url} alt="Imagen" className="mb-1 max-h-60 rounded-lg" /> : <a href={m.media.url} target="_blank" rel="noreferrer" className="mb-1 block underline">Archivo ({m.media.tipo})</a>)}
+              {m.media?.url && <ArchivoChat ruta={m.media.url} tipo={(['image', 'audio', 'video'] as const).find((t) => m.media!.tipo.startsWith(t)) || 'document'} />}
               {m.texto}
               <span className="mt-0.5 block text-right text-[10px] opacity-70">{m.direccion === 'out' ? (m.enviado_por === 'bot' ? 'Bot · ' : 'Equipo · ') : ''}{horaMsg(m.at)}</span>
             </div>
